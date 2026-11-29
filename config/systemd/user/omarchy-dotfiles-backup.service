@@ -13,4 +13,5 @@ Nice=19
 CPUSchedulingPolicy=idle
 
 [Install]
-WantedBy=default.target
+# Managed by omarchy-dotfiles-backup.timer (runs 2m after login and every 2h)
+# Do not add to default.target to avoid blocking early desktop login.
