@@ -58,6 +58,7 @@ omarchy-nvim 2026.9.21-5
 omarchy-power-profiles-daemon 0.30-3
 omasnap 1.25.0-1
 omawrite 0.7.2-1
+openai-codex-desktop 26.1120.50957-1
 owe 0.2.14-1
 pamixer 1.6-4
 pinta 3.1.2-2

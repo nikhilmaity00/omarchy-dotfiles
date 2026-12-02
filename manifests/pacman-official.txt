@@ -58,6 +58,7 @@ omarchy-nvim
 omarchy-power-profiles-daemon
 omasnap
 omawrite
+openai-codex-desktop
 owe
 pamixer
 pinta
