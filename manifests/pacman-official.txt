@@ -52,7 +52,6 @@ monologue
 moonlight-qt
 mpv-mpris
 networkmanager
-nvidia-580xx-dkms
 obsidian
 omacalc
 omacut
