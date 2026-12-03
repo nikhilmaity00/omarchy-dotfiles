@@ -25,9 +25,11 @@ fcitx5-mozc
 fcitx5-table-extra
 fd
 ffmpegthumbnailer
+fprintd
 gliff
 gnome-disk-utility
 gnome-themes-extra
+google-chrome
 gpu-screen-recorder
 herdr
 hype
@@ -36,6 +38,7 @@ hyprpicker
 hyprsunset
 imv
 inetutils
+intel-lpmd
 intel-ucode
 kdeconnect
 lazygit

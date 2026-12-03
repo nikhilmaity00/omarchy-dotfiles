@@ -13,7 +13,6 @@ mghizdavet.rss	https://github.com/MariusGhizdavet/omarchy-rss.git
 mirador	https://github.com/sanjyay/Mirador.git
 njpatel.omapager	https://github.com/omacom/omapager.git
 omaconnect	https://github.com/jitendradara12/omaconnect.git
-omaplug	https://github.com/fross100/omaplug.git
 tornikegomareli.spaces	https://github.com/tornikegomareli/omarchy-spaces.git
 tristonarmstrong.dictionary	https://github.com/tristonarmstrong/omarchy-dictionary.git
 turbinebmw.pip	https://github.com/turbineBMW/PIP
