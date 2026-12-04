@@ -25,11 +25,9 @@ fcitx5-mozc
 fcitx5-table-extra
 fd
 ffmpegthumbnailer
-fprintd
 gliff
 gnome-disk-utility
 gnome-themes-extra
-google-chrome
 gpu-screen-recorder
 herdr
 hype
@@ -38,7 +36,6 @@ hyprpicker
 hyprsunset
 imv
 inetutils
-intel-lpmd
 intel-ucode
 kdeconnect
 lazygit
@@ -52,6 +49,7 @@ monologue
 moonlight-qt
 mpv-mpris
 networkmanager
+nvidia-580xx-dkms
 obsidian
 omacalc
 omacut
