@@ -1,3 +1,4 @@
 ai-usagebar-bin
 hyprmoncfg-bin
 powershell-bin
+vscodium-bin
