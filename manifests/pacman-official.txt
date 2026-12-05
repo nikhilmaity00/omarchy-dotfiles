@@ -67,6 +67,7 @@ ripgrep
 secrets
 signed
 starship
+supergfxctl
 superwhisper-bin
 sushi
 system-config-printer
