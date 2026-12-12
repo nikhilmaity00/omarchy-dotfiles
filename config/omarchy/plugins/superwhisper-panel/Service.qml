@@ -28,6 +28,10 @@ Item {
   property var _languageBeforeSwitch: null
 
   readonly property string helperPath: pluginDir + "/status.py"
+  // status.py is imported, not run, so Python keeps its compiled form: in the runtime directory, as the plugin's own may be read-only.
+  readonly property var statusCommand: [
+    "python3", "-I", "-X", "pycache_prefix=" + Quickshell.env("XDG_RUNTIME_DIR") + "/superwhisper-panel-pycache", "-c",
+    "import sys, importlib.util as u; s = u.spec_from_file_location('status', sys.argv[1]); m = u.module_from_spec(s); s.loader.exec_module(m); m.run(['status.py', '--panel'])", helperPath]
   // Which install to act on is the helper's answer, not a guess: a release and a
   // development service own different sockets, wrappers and units, and sending an
   // action to the wrong one fails with a bare "No such file or directory". These
@@ -291,7 +295,8 @@ Item {
 
   Process {
     id: statusProcess
-    command: ["python3", root.helperPath]
+    // --panel: only what this widget draws, not the settings window's tabs.
+    command: root.statusCommand
     stdout: StdioCollector {
       id: statusStdout
       waitForEnd: true

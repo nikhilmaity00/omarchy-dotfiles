@@ -10,12 +10,12 @@ import json
 import math
 import os
 import re
-import shutil
 import socket
 import struct
-import subprocess
 import sys
 from pathlib import Path
+
+# shutil and subprocess are imported where used: the bar starts this file afresh on every refresh and almost never needs them.
 
 
 # A release install and a development one run different services, own different
@@ -53,6 +53,7 @@ def wrapper_path(wrapper):
   directory (os error 2)"."""
   local = Path.home() / ".local/bin" / wrapper
   if not local.exists():
+    import shutil
     found = shutil.which(wrapper)
     if found:
       return found
@@ -212,6 +213,7 @@ TONE_HELP = {
 PLAYBACK = [("pause", "Pause"), ("keepPlaying", "Keep Playing"),
             ("duck", "Lower"), ("mute", "Mute"), ("muffle", "Muffle")]
 INDICATOR = [("edgeGlow", "Edge glow"), ("pill", "Pill"), ("off", "Off")]
+SOUND_STYLES = [("simple", "Simple"), ("classic", "Classic"), ("mechanical", "Mechanical"), ("off", "Off")]
 
 
 def retention_label(seconds):
@@ -277,7 +279,7 @@ def follows_focus():
     d.lower() == "niri" for d in os.environ.get("XDG_CURRENT_DESKTOP", "").split(":"))
 # Chosen like any other option, but it records rather than applies.
 CUSTOM = "__custom__"
-# The toggle slot's "Double-tap push to talk": no key of its own
+# The toggle slot's "Double-tap <push to talk key>": no key of its own
 # (shortcuts.rs::DOUBLE_TAP).
 DOUBLE_TAP = "DoubleTap"
 
@@ -332,7 +334,7 @@ def with_double_tap(row, keys):
   """
   hold = str(keys.get("hold") or "")
   options = [o for o in row["options"] if o["value"] != DOUBLE_TAP]
-  label = f"Double-tap push to talk ({hold})"
+  label = f"Double-tap {hold}"
   if hold:
     at = next(i for i, o in enumerate(options) if o["value"] in ("", CUSTOM))
     options.insert(at, {"value": DOUBLE_TAP, "label": label})
@@ -607,6 +609,12 @@ def configuration(general, models, audio, shortcuts, vocabulary):
                    or "No microphone is available to set a level for."),
              available=selected is not None,
              unavailable="No microphone"),
+      # One choice as on macOS: a theme turns the sounds on (and plays it),
+      # Off turns them off and keeps the theme.
+      choice("soundEffects", "Sound effects",
+             "off" if sound.get("enableSoundEffects") is False else sound.get("soundEffectTheme") or "simple",
+             pairs(SOUND_STYLES), [["audio", "style", "%s"]],
+             "The start and stop sounds. Choosing one plays it."),
       slider("effectVolume", "Sound effect volume", effects,
              [["audio", "set", "soundEffectVolume", "%unit"],
               ["audio", "set", "enableSoundEffects", "%louder"]],
@@ -719,22 +727,21 @@ def grouped(number):
     return ""
 
 
-def delivery_label(value):
-  """`paste_sent` is a wire value, not something to show a person."""
-  return {
-    "paste": "Pasted",
-    "paste_sent": "Pasted",
-    "clipboard": "Copied to clipboard",
-    "clipboard_only": "Copied to clipboard",
-    "typed": "Typed",
-    "none": "Not delivered",
-  }.get(str(value), str(value).replace("_", " ").capitalize() if value else "")
-
-
 def model_label(name):
   """History keeps the macOS app's model names; the app calls S1-Voice "S1"."""
   name = str(name or "")
   return {"S1-Voice": "S1"}.get(name, name)
+
+
+def speed_label(duration, processing):
+  """How many times faster than the recording it was transcribed, as "12×"."""
+  try:
+    factor = float(duration) / float(processing)
+  except (TypeError, ValueError, ZeroDivisionError):
+    return ""
+  if factor <= 0:
+    return ""
+  return f"{factor:.0f}×" if factor >= 10 else f"{factor:.1f}×"
 
 
 def duration_label(milliseconds):
@@ -856,9 +863,11 @@ def history_rows(items, devices=(), query=None):
       # progress bar, which counts from when the player started.
       "audio": bool(item.get("audioPath")),
       "durationMs": int(meta.get("duration") or 0),
+      # The voice model's time, as the macOS details sheet shows it.
+      "processing": "" if failed else duration_label(meta.get("processingTime")),
+      "speed": "" if failed else speed_label(meta.get("duration"), meta.get("processingTime")),
       "model": model_label(meta.get("modelName")),
       "languageModel": str(meta.get("languageModelName") or ""),
-      "delivery": delivery_label(linux.get("delivery")),
       "device": described.get(meta.get("recordingDevice"))
                 or short_device(str(meta.get("recordingDevice") or "")),
     })
@@ -945,6 +954,7 @@ def account_summary(account):
     "licensed": pro,
     "licenseState": state,
     "licenseError": str(licence.get("lastError") or ""),
+    "email": str(licence.get("userEmail") or "") if pro else "",
   }
 
 # Usage stats for the Account tab, from the daemon's `history_stats`. Shaped
@@ -1219,6 +1229,7 @@ def older_history(before=None, offset=None, query=None):
 
 def copy(text):
   # Through stdin: a long transcript can exceed the limit on one argument.
+  import subprocess
   subprocess.run(["wl-copy"], input=text.encode(), timeout=10, check=False)
 
 
@@ -1296,6 +1307,35 @@ def main():
   run(sys.argv)
 
 
+def bar_snapshot(path, wrapper, unit, status, models, general, audio):
+  """What the bar widget draws, and the first rows of the whole snapshot."""
+  config = general.get("config") or {}
+  options = general.get("options") or {}
+  mics, microphone = microphones(audio)
+  wrapper, unit = serving_install(path, wrapper, unit)
+  return {
+    "ok": True,
+    "running": True,
+    # The install of the daemon that just answered, so an action cannot go to the other one.
+    "cli": wrapper_path(wrapper),
+    "serviceUnit": unit,
+    "ready": status.get("ready") is True,
+    "phase": status.get("phase") or "",
+    "processing": models.get("processing") or "",
+    # Cloud plus each offline mode the daemon reports as ready to select.
+    "processingOptions": named(models.get("processingOptions")),
+    "language": config.get("language") or "auto",
+    # Named even when this mode cannot use it, so the panel can say so.
+    "languageLabel": options.get("languageLabel") or "Automatic",
+    "languages": named(options.get("languages")),
+    "tone": config.get("tone") or "semi-formal",
+    "tones": named(options.get("tones")),
+    "microphone": microphone,
+    "microphones": mics,
+    "last": last_dictation(status.get("last")),
+  }
+
+
 def run(argv):
   given = arguments(argv)
   for flag in ("--copy-last", "--copy-entry"):
@@ -1315,6 +1355,8 @@ def run(argv):
   if paging or query is not None:
     older_history(query=query, **paging)
     return
+  # `--panel`: only what the bar widget draws, so the tabs are neither asked for nor shaped.
+  panel = "--panel" in given
   error = "Superwhisper is not running"
   for path, wrapper, unit in socket_paths():
     if not path.exists():
@@ -1324,47 +1366,29 @@ def run(argv):
       models = call(path, "models_get")
       general = call(path, "general_get")
       audio = call(path, "audio_get")
-      shortcuts = call(path, "shortcuts_get")
-      vocabulary = call(path, "auto_vocabulary_get")
-      # The remaining tabs. A daemon too old to answer one of these leaves that
-      # tab empty rather than failing the whole snapshot.
-      def optional(command, **params):
-        try:
-          return call(path, command, **params)
-        except (OSError, ValueError, RuntimeError):
-          return {}
-      history = optional("history_list", limit=HISTORY_LIMIT)
-      words = optional("vocabulary_get")
-      account = optional("account_get")
-      stats = optional("history_stats")
+      if not panel:
+        shortcuts = call(path, "shortcuts_get")
+        vocabulary = call(path, "auto_vocabulary_get")
+        # The remaining tabs: a daemon too old to answer one leaves that tab empty rather than failing the whole snapshot.
+        def optional(command, **params):
+          try:
+            return call(path, command, **params)
+          except (OSError, ValueError, RuntimeError):
+            return {}
+        history = optional("history_list", limit=HISTORY_LIMIT)
+        words = optional("vocabulary_get")
+        account = optional("account_get")
+        stats = optional("history_stats")
     except (OSError, ValueError, RuntimeError) as e:
       error = str(e) or error
       continue
-    config = general.get("config") or {}
-    options = general.get("options") or {}
-    mics, microphone = microphones(audio)
-    wrapper, unit = serving_install(path, wrapper, unit)
+    bar = bar_snapshot(path, wrapper, unit, status, models, general, audio)
+    if panel:
+      print(json.dumps(bar))
+      return
     print(json.dumps({
-      "ok": True,
-      "running": True,
-      # The wrapper and unit belonging to the daemon that just answered, so an
-      # action cannot be sent to the other install.
-      "cli": wrapper_path(wrapper),
-      "serviceUnit": unit,
-      "ready": status.get("ready") is True,
-      "phase": status.get("phase") or "",
-      "processing": models.get("processing") or "",
-      # Cloud plus each offline mode the daemon reports as ready to select.
-      "processingOptions": named(models.get("processingOptions")),
-      "language": config.get("language") or "auto",
-      # Named even when this mode cannot use it, so the panel can say so.
-      "languageLabel": options.get("languageLabel") or "Automatic",
-      "languages": named(options.get("languages")),
-      "tone": config.get("tone") or "semi-formal",
-      "tones": named(options.get("tones")),
-      "microphone": microphone,
-      "microphones": mics,
-      "last": last_dictation(status.get("last")),
+      **bar,
+      "offlineSwitch": models.get("offlineSwitch"),
       # The whole configuration screen, grouped and ordered as the terminal
       # interface draws it, so the window renders it without naming a setting.
       "configuration": configuration(general, models, audio, shortcuts, vocabulary),

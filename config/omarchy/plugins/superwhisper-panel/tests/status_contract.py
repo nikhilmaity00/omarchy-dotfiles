@@ -16,7 +16,7 @@ HYPRLAND = {"XDG_CURRENT_DESKTOP": "Hyprland"}
 KDE = {"XDG_CURRENT_DESKTOP": "KDE", "HYPRLAND_INSTANCE_SIGNATURE": ""}
 
 
-def snapshot(*flags, runtime=None, desktop=HYPRLAND, helper=(), env=None):
+def snapshot(*flags, runtime=None, desktop=HYPRLAND, helper=(), env=None, command=None):
   if runtime:
     flags = (*flags, "--runtime", str(runtime))
   daemon = subprocess.Popen([sys.executable, str(ROOT / "tools/fake-daemon.py"), *flags],
@@ -27,7 +27,7 @@ def snapshot(*flags, runtime=None, desktop=HYPRLAND, helper=(), env=None):
     while not (Path(runtime) / "control.sock").exists():
       assert time.monotonic() < deadline, "fixture daemon never opened its socket"
       time.sleep(.02)
-    out = subprocess.run([sys.executable, str(ROOT / "status.py"), *helper], capture_output=True, text=True,
+    out = subprocess.run(command or [sys.executable, str(ROOT / "status.py"), *helper], capture_output=True, text=True,
                          env=dict(os.environ, SUPERWHISPER_RUNTIME=runtime, **desktop, **(env or {})), timeout=20)
     assert out.returncode == 0, out.stderr
     return json.loads(out.stdout)
@@ -67,6 +67,10 @@ assert s["ok"] and s["running"] and s["ready"], s
 assert s["phase"] == "recording", s
 assert s["processing"] == "offline", s
 
+for mode, notice in (("cloud", "Switched to Offline Lite"), ("offline", None), ("offline_lite", None)):
+    switched = snapshot("--processing", mode, "--offline-switch", "Offline Lite")
+    assert switched["processing"] == mode and switched["offlineSwitch"] == notice, (mode, switched["offlineSwitch"])
+
 # Every menu is named by the daemon, never rebuilt here.
 for key in ("processingOptions", "languages", "tones", "microphones"):
   assert s[key], f"{key} came back empty"
@@ -81,6 +85,27 @@ assert s["tone"] == "semi-formal" and any(r["value"] == "casual" for r in s["ton
 assert s["microphones"][0] == {"value": "", "label": "System default · Built-in Audio"}, s
 assert not any(r["label"] == "Unplugged" for r in s["microphones"]), s
 assert s["microphone"] == "alsa_input.usb-Fixture", s
+
+# `--panel` is the bar's own rows: the whole snapshot's first ones, with the same values.
+BAR = ("ok", "running", "cli", "serviceUnit", "ready", "phase", "processing", "processingOptions",
+       "language", "languageLabel", "languages", "tone", "tones", "microphone", "microphones", "last")
+bar = snapshot("--phase", "recording", helper=("--panel",))
+assert list(bar) == list(BAR) and list(s)[:len(BAR)] == list(BAR), (list(bar), list(s))
+# Each fixture daemon stamps its last dictation as it starts.
+unstamped = lambda answer: {**answer, "last": {**answer["last"], "createdAt": None}}
+assert unstamped(bar) == unstamped({key: s[key] for key in BAR}), bar
+# The widget's own command, read out of Service.qml with a directory of the test's in place of the session's.
+import re, tempfile
+widget = re.search(r'"python3", "-I", "-X", "pycache_prefix=" \+ Quickshell\.env\("XDG_RUNTIME_DIR"\) \+ "(/[\w-]+)", "-c",\s*"([^"]+)", helperPath\]', service)
+assert widget, "Service.qml no longer imports status.py for its refresh"
+kept_in, imported = widget.groups()
+assert "'--panel'" in imported, "Service.qml must ask for the bar's snapshot, not the whole one"
+with tempfile.TemporaryDirectory() as session:
+  by_import = snapshot("--phase", "recording", command=[
+    sys.executable, "-I", "-X", f"pycache_prefix={session}{kept_in}", "-c", imported, str(ROOT / "status.py")])
+  kept = [str(path) for path in Path(session + kept_in).rglob("status.*.pyc")]
+assert unstamped(by_import) == unstamped(bar), by_import
+assert len(kept) == 1, kept
 
 # The configured language is named even when this mode cannot use it, so the panel
 # can say so rather than showing a bare code.
@@ -166,7 +191,7 @@ for group in screen:
             assert {"value", "label"} <= set(option) <= {"value", "label"} | extra \
                 and option["label"], option
         seen[row["key"]] = row
-assert len(seen) == 19, sorted(seen)
+assert len(seen) == 20, sorted(seen)
 assert seen["agentVocabulary"]["control"] == "text", seen["agentVocabulary"]
 
 # Rules between rows travel as data, so the window applies them without knowing
@@ -257,6 +282,15 @@ assert all("Right" not in o["label"] for o in kde["toggle"]["options"]), kde["to
 assert [o["label"] for o in kde["cancel"]["options"]][:2] == ["Escape", "Shift+Escape"], kde["cancel"]
 assert "F9" in [o["label"] for o in kde["hold"]["options"]], kde["hold"]
 assert "cancel" not in rows_of(), "Hyprland lists no cancel row"
+# The window sends the recorder's pause again when this reads false, so it arrives as the daemon gave it, and null where it gave none.
+assert s["desktopPaused"] is None, "Hyprland: the daemon reports no desktop pause"
+for how, paused in (("held", False), ("paused", True), ("refused", False)):
+    there = snapshot("--desktop-shortcuts", how, desktop=KDE)
+    assert there["desktopPaused"] is paused, (how, there["desktopPaused"])
+    shown = {row["key"]: row["display"] for group in there["configuration"] for row in group["rows"]}
+    assert shown["toggle"] == "Alt+Space", (how, shown["toggle"])
+    assert shown["hold"] == ("RightAlt · already in use" if how == "refused" else "RightAlt"), (how, shown["hold"])
+assert "desktopPaused" not in snapshot("--desktop-shortcuts", "paused", desktop=KDE, helper=("--panel",)), "the bar draws no pause"
 # A side mouse button has its own row beside push to talk, on Hyprland only.
 assert [o["value"] for o in seen["mouse"]["options"]][:2] == ["Mouse4", "Mouse5"], seen["mouse"]
 assert seen["mouse"]["set"] == [["shortcuts", "set", "mouse", "%chord"]], seen["mouse"]
@@ -282,6 +316,10 @@ assert "DoubleTap" not in [o["value"] for o in kde["toggle"]["options"]], "Only 
 assert seen["effectVolume"]["control"] == "slider", seen["effectVolume"]
 assert ["audio", "set", "soundEffectVolume", "%unit"] in seen["effectVolume"]["set"]
 assert ["audio", "set", "recordingIndicatorStyle", "%stylejson"] in seen["indicator"]["set"]
+# Sound effects is macOS's one choice: three themes and Off, set in one command.
+assert [o["value"] for o in seen["soundEffects"]["options"]] == ["simple", "classic", "mechanical", "off"], seen["soundEffects"]
+assert seen["soundEffects"]["set"] == [["audio", "style", "%s"]], seen["soundEffects"]
+assert seen["soundEffects"]["control"] == "cycle", seen["soundEffects"]
 assert seen["hold"]["display"] == "RightAlt", seen["hold"]
 
 # The recording indicator needs two commands, and every placeholder a command
@@ -363,8 +401,9 @@ assert history_total({"items": [], "total": 0}, {"history": {"entries": 9}}) == 
 # A daemon with neither count is left with what it listed.
 assert history_total(listed, {}) == 50
 assert set(dictation) == {"text", "truncated", "words", "timestamp", "folder", "createdAt",
-                          "duration", "model", "languageModel", "delivery",
-                          "device", "audio", "durationMs", "failed", "error"}, dictation
+                          "duration", "model", "languageModel",
+                          "device", "audio", "durationMs", "failed", "error",
+                          "processing", "speed"}, dictation
 # Playback needs to know whether there is a recording and how long it runs.
 assert dictation["audio"] is True and dictation["durationMs"] == 4112, dictation
 assert dictation["failed"] is False and dictation["error"] == "", dictation
@@ -382,8 +421,12 @@ assert failing["historyTotal"] == s["historyTotal"] + 2, failing["historyTotal"]
 # `history delete` addresses a dictation by timestamp, so one must always arrive.
 assert dictation["timestamp"], dictation
 assert dictation["words"] == 8 and dictation["duration"] == "4.1s", dictation
-# A wire value is never shown to a person, and a node name is not an identity.
-assert dictation["delivery"] == "Pasted", dictation
+# The voice model's time, and how many times faster than the recording.
+assert (dictation["processing"], dictation["speed"]) == ("343ms", "12×"), dictation
+assert (failure["processing"], failure["speed"]) == ("", ""), failure
+from status import speed_label
+assert [speed_label(4112, 2000), speed_label(4112, 0), speed_label(None, 5)] == ["2.1×", "", ""]
+# A node name is not an identity.
 assert dictation["device"] == "Fixture Microphone", dictation
 
 # A pronunciation belongs to its word rather than standing beside it, which is
@@ -511,8 +554,8 @@ row = with_double_tap({"value": "DoubleTap", "display": "Ctrl+Super+X · DoubleT
                        "options": [{"value": "DoubleTap", "label": "DoubleTap"}, {"value": "Alt+Space", "label": "Alt+Space"},
                                    {"value": "", "label": "Disabled"}, {"value": "__custom__", "label": "Record"}]},
                       {"hold": "RightAlt"})
-assert [o["label"] for o in row["options"]] == ["Alt+Space", "Double-tap push to talk (RightAlt)", "Disabled", "Record"], row
-assert row["display"] == "Double-tap push to talk (RightAlt)", row
+assert [o["label"] for o in row["options"]] == ["Alt+Space", "Double-tap RightAlt", "Disabled", "Record"], row
+assert row["display"] == "Double-tap RightAlt", row
 assert "DoubleTap" not in [o["value"] for o in with_double_tap(dict(row, value="Alt+Space"), {"hold": ""})["options"]]
 assert shortcut_display("Ctrl+Alt+H", {"toggle": "x"}, "hold", {"hold": "desktop_unavailable"}) == "Ctrl+Alt+H · desktop_unavailable"
 assert shortcut_display("F9", {"toggle": "x"}, "cancel") == "F9 · not registered"
