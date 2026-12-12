@@ -1,3 +1,4 @@
 ai-usagebar-bin
+browseros-neo-bin
 hyprmoncfg-bin
 powershell-bin
