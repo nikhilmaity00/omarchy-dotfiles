@@ -1,4 +1,4 @@
-aether 4.33.0-1
+aether 5.0.0-1
 alsa-utils 1.2.16-1
 amd-ucode 20261124-1
 android-tools 37.0.0.p1-1
@@ -61,11 +61,11 @@ omarchy-themes-loops 2026.11.30-1
 omasnap 1.27.0-1
 omaview 0.1.2-1
 omawrite 0.7.9-1
-openai-codex 0.177.3-1
-openai-codex-desktop 26.1209.32027-1
+openai-codex 0.177.4-1
+openai-codex-desktop 26.1209.41427-1
 owe 0.2.20-2
 pamixer 1.6-4
-pi-coding-agent 1.9.1-1
+pi-coding-agent 1.10.0-1
 pinta 3.1.2-2
 playwright-cli 0.1.26-1
 python-poetry-core 2.5.0-1
