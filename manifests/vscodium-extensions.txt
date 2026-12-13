@@ -1,5 +1,7 @@
+arcticicestudio.nord-visual-studio-code
 catppuccin.catppuccin-vsc
 eamodio.gitlens
+enkia.tokyo-night
 hashicorp.terraform
 humao.rest-client
 jdinhlife.gruvbox
