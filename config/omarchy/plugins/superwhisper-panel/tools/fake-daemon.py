@@ -24,6 +24,7 @@ parser = argparse.ArgumentParser()
 parser.add_argument("--runtime", help="directory to hold control.sock (default: a temp dir)")
 parser.add_argument("--phase", default="", help="idle, recording, transcribing, …")
 parser.add_argument("--processing", default="offline", choices=["offline", "offline_lite", "cloud"])
+parser.add_argument("--offline-switch", choices=["Offline", "Offline Lite"])
 parser.add_argument("--no-last", action="store_true", help="no previous dictation to show")
 parser.add_argument("--not-ready", action="store_true", help="daemon up, models not loaded")
 parser.add_argument("--models-missing", action="store_true",
@@ -41,6 +42,10 @@ parser.add_argument("--vocabulary-terms", type=int, default=0, metavar="N",
                     help="N more words in the vocabulary, for a long list")
 parser.add_argument("--failed-dictation", action="store_true",
                     help="the newest dictation failed: no text, its error and its audio kept")
+parser.add_argument("--desktop-shortcuts", choices=["held", "paused", "refused"],
+                    help="answer shortcuts_get as the daemon does where the desktop registers the "
+                         "shortcuts (GNOME, KDE): held, held with the recorder's pause on, or "
+                         "push to talk refused with the desktop's reason")
 args = parser.parse_args()
 
 LANGUAGES = {
@@ -116,7 +121,7 @@ state = {
     "audioPath": "/nonexistent/Output.ogg",
     "metadata": {
       "result": "This is what the last dictation looked like.",
-      "duration": 4112, "modelName": "S1-Voice", "languageModelName": "S1 Mini",
+      "duration": 4112, "processingTime": 343, "modelName": "S1-Voice", "languageModelName": "S1 Mini",
       "recordingDevice": "alsa_input.usb-Fixture_Microphone.analog-stereo",
       "linux": {"createdAt": time.time() - 90, "delivery": "paste_sent"},
     },
@@ -203,6 +208,20 @@ def audio_change(req):
 def audio_gain(req):
   state["gain"][req.get("device")] = req.get("volume")
   return {"ok": True}
+
+
+def shortcuts_get(_):
+  """As shortcuts.rs answers: the shortcuts alone on Hyprland (no flag), with the desktop's fields elsewhere."""
+  doc = {"shortcuts": state["shortcuts"]}
+  how = args.desktop_shortcuts
+  if how:
+    doc["desktop"] = {key: chord for key, chord in state["shortcuts"].items() if chord}
+    doc["desktop_route"] = "portal"
+    doc["desktop_paused"] = how == "paused"
+    if how == "refused":
+      del doc["desktop"]["hold"]
+      doc["desktop_unavailable"] = {"hold": "already in use"}
+  return doc
 
 
 def shortcuts_apply(req):
@@ -299,6 +318,8 @@ REPLIES = {
   "status": lambda _: {"ready": not args.not_ready, "phase": args.phase, "last": LAST},
   "models_get": lambda _: {
     "processing": state["processing"],
+    **({"offlineSwitch": f"Switched to {args.offline_switch}" if args.offline_switch else None}
+       if state["processing"] == "cloud" else {}),
     "processingOptions": rows(MODES),
     # Every mode with what it still lacks: Offline Lite's model is never
     # downloaded here, so choosing it asks to download 680 MB first.
@@ -340,7 +361,7 @@ REPLIES = {
               "stale": False, "lastError": None},
     "license": state["license"],
   },
-  "shortcuts_get": lambda _: {"shortcuts": state["shortcuts"]},
+  "shortcuts_get": shortcuts_get,
   "auto_vocabulary_get": lambda _: {"enabled": state["autoVocabulary"], "capture": {}},
   "audio_get": audio_get,
   # Writes.

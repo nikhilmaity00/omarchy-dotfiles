@@ -23,6 +23,15 @@ and read one JSON line back. A reply carrying `error` is a failure.
 | `history_list` | `items` (`timestamp`, `metaPath`, `audioPath`, `metadata`), `total`, `limit`, `more` — sent with `limit` and, for an older page, `before` |
 | `history_stats` | From `recording_stat_lines` in `database/superwhisper.sqlite` beside `recordings`, a row per dictation History saved, never deleted when one is deleted or expires, as the macOS, Windows and iOS apps keep theirs: `enabled` (always true; false from a daemon before the table, with history off), `dictations`, `words`, `spokenMs`, `since`, `today` (the local day), `days` (`date`, `words`, `dictations` for each local day of the last year with a dictation), `hours` (24 counts by local hour) and `modes` (`name`, `dictations`: each processing mode, Cloud, Offline or Offline Lite, from the voice model a dictation used), failures and transcribed files left out. `status.py` shapes them into the snapshot's `stats`, or `null` with nothing counted |
 
+## The bar's snapshot
+
+The bar widget draws `running`, `cli`, `serviceUnit`, `ready`, `phase`, `last`,
+and the processing, language, tone and microphone choices with their options.
+`status.py --panel` prints those alone, from `status`, `models_get`,
+`general_get` and `audio_get`, and the widget asks for that on every refresh.
+`status.py` with no flag prints the whole snapshot, which starts with the same
+fields and adds the tabs of the settings window.
+
 ## History, a page at a time
 
 `history_list` takes optional `offset`, `limit` and `before`, and answers with

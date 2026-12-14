@@ -77,6 +77,9 @@
           "id": "omarchy.bluetooth"
         },
         {
+          "id": "omarchy.mv7plus"
+        },
+        {
           "id": "omarchy.audio"
         },
         {
@@ -131,11 +134,17 @@
     },
     "position": "top"
   },
+  "cloneSourceRestores": [
+    "alanfortlink.clipboard"
+  ],
   "disabledPlugins": [
     "omarchy.disk-speedtest",
     "omarchy.notifications",
     "omarchy.clipboard"
   ],
+  "dock": {
+    "visibility": "hidden"
+  },
   "idle": {
     "lock": 300,
     "screensaver": 150
@@ -151,8 +160,5 @@
       "id": "alanfortlink.clipboard"
     }
   ],
-  "version": 1,
-  "cloneSourceRestores": [
-    "alanfortlink.clipboard"
-  ]
+  "version": 1
 }
