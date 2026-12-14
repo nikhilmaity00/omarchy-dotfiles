@@ -1,3 +1,4 @@
 catppuccin.catppuccin-vsc
+enkia.tokyo-night
 local.omarchy-theme
 tahayvr.matteblack
