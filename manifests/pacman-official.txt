@@ -61,6 +61,7 @@ omarchy-themes-loops
 omasnap
 omaview
 omawrite
+omazed
 openai-codex
 openai-codex-desktop
 owe
@@ -100,4 +101,5 @@ xorg-xsetroot
 xpadneo
 yay
 zbar
+zed
 zoxide

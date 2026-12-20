@@ -61,6 +61,7 @@ omarchy-themes-loops 2026.11.30-1
 omasnap 1.27.0-1
 omaview 0.1.2-1
 omawrite 0.7.9-1
+omazed 2.3.0-1
 openai-codex 0.177.4-1
 openai-codex-desktop 26.1209.41427-1
 owe 0.2.20-2
@@ -100,4 +101,5 @@ xorg-xsetroot 1.1.4-1
 xpadneo 0.10.5-2
 yay 13.1.0-1
 zbar 0.23.95-3
+zed 1.30.2-1
 zoxide 0.10.0-1
