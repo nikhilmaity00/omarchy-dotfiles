@@ -43,10 +43,6 @@
           "id": "io.github.tymurbogach.replicant"
         },
         {
-          "id": "mghizdavet.rss",
-          "language": "English"
-        },
-        {
           "id": "omarchy.system-update"
         }
       ],
@@ -117,21 +113,12 @@
           "id": "liambeck99.update-center"
         },
         {
-          "id": "io.github.ivanvan08.tick"
-        },
-        {
           "id": "io.github.twiking.omacontrol"
-        },
-        {
-          "id": "agx.screen-time"
         },
         {
           "autoCheckIntervalHours": 24,
           "autoCheckUpdates": true,
           "id": "omaplug"
-        },
-        {
-          "id": "jesseburlamaque.omarchy-find"
         }
       ]
     },
