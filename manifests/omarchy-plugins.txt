@@ -3,6 +3,7 @@ alanfortlink.clipboard	https://github.com/alanfortlink/clipboard-history.git
 crmne.hyprmoncfg	https://github.com/crmne/omarchy-hyprmoncfg.git
 io.github.ivanvan08.tick	https://github.com/ivanvan08/omarchy-tick.git
 io.github.nipsen.dell-power	https://github.com/NIPSEN/omarchy-dell-power.git
+io.github.sirallap.solfa	https://github.com/sirallap/omarchy-solfa
 io.github.twiking.omacontrol	https://github.com/twiking/omacontrol.git
 io.github.twiking.omasettings	https://github.com/twiking/omasettings.git
 io.github.tymurbogach.replicant	https://github.com/tymurbogach/replicant
