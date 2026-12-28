@@ -1,0 +1,11 @@
+{
+  "panel.settings": "الإعدادات",
+  "panel.words": {
+    "two": "كلمتان",
+    "other": "{count} كلمة"
+  },
+  "panel.minutesAgo": {
+    "two": "قبل دقيقتين",
+    "other": "قبل {count} دقيقة"
+  }
+}

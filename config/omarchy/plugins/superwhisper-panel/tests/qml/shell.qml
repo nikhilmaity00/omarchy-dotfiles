@@ -1,6 +1,8 @@
 import Quickshell
 import QtQuick
 import qs.Commons as Commons
+import qs.Ui
+import "Model.js" as Model
 
 // Exercises the bar widget's own decision-making without a compositor or a
 // daemon: its on/off switch, the rows it offers and the cursor that walks
@@ -31,22 +33,121 @@ ShellRoot {
             String(Qt.rgba(barPanel.foreground.r, barPanel.foreground.g, barPanel.foreground.b, 1)),
             String(Qt.rgba(fg.r, fg.g, fg.b, 1)))
 
-      powerSwitchChecks()
+      localizationChecks()
+      ageChecks()
+      barPanel.service.serviceControl = "true"
+      barPanel.service.cli = "true"
+      barCentreStart.start()
     }
+
+    function localizationChecks() {
+      const legacy = Quickshell.env("SW_QML_LEGACY") === "1"
+      const expected = Quickshell.env("SW_QML_LANGUAGE")
+      check("translation loader availability", Boolean(barPanel.strings), !legacy)
+      if (!legacy) check("shell resolved the requested language", Commons.I18n.language, expected)
+      const settings = { en: "Settings", de: "Einstellungen", ar: "الإعدادات" }
+      check("panel catalog resolves the selected shell language",
+            barPanel.tr("panel.settings", "Settings"), settings[expected])
+      check("mode uses English catalog fallback", barPanel.processingLabel("offline_lite"), "Offline Lite")
+      check("localized numbers", barPanel.formatNumber(2.5, 1), expected === "de" ? "2,5" : "2.5")
+      check("forward chevron", barPanel.chevron(true), expected === "ar" ? "‹" : "›")
+      check("back chevron", barPanel.chevron(false), expected === "ar" ? "›" : "‹")
+      check("non-Latin heading preserves embedded Latin casing", barPanel.modeHeading("عربي Cloud"), "عربي Cloud")
+      check("Latin heading is uppercase", barPanel.modeHeading("Offline Lite"), "OFFLINE LITE")
+      for (const vector of JSON.parse(Quickshell.env("SW_QML_FORMAT_VECTORS"))) {
+        check("format vector " + vector.name, Model.substitute(vector.template, vector.args), vector.expected)
+      }
+      check("tr substitutes once and preserves literal braces",
+            barPanel.tr("test.missing", "{{label}} {label} {other}", { label: "{other}", other: "second" }),
+            "{label} {other} second")
+      check("tn substitutes once and preserves literal braces",
+            barPanel.tn("test.missing", 2, { one: "", other: "{{label}} {label} {other} {count}" },
+                        { label: "{other}", other: "second" }), "{label} {other} second 2")
+      check("plural uses the catalog's rules",
+            barPanel.tn("panel.words", 2, { one: "{count} word", other: "{count} words" }),
+            expected === "ar" ? "كلمتان" : "2 words")
+      if (expected === "ar") {
+        check("relative time uses the locale's plural form", barPanel.dictationMeta({ createdAt: 1 }, 121), "قبل دقيقتين")
+      }
+      if (expected === "en") {
+        check("English singular and duration", barPanel.dictationMeta({ words: 1, audioSeconds: 9.8, createdAt: 1 }, 121),
+              "1 word · 9.8s · 2m ago")
+        check("English plural and rounded duration", barPanel.dictationMeta({ words: 17, audioSeconds: 10.9, createdAt: 1 }, 1),
+              "17 words · 11s · just now")
+      }
+    }
+
+    function ageChecks() {
+      check("age units are frozen", Object.isFrozen(Model.AgeUnit), true)
+      check("age units are closed named constants",
+            JSON.stringify(Model.AgeUnit), '{"NOW":0,"MINUTES":1,"HOURS":2,"DAYS":3}')
+      for (const [delta, unit, value] of [
+        [-1, Model.AgeUnit.NOW, 0], [59, Model.AgeUnit.NOW, 0],
+        [60, Model.AgeUnit.MINUTES, 1], [3599, Model.AgeUnit.MINUTES, 59],
+        [3600, Model.AgeUnit.HOURS, 1], [86399, Model.AgeUnit.HOURS, 23],
+        [86400, Model.AgeUnit.DAYS, 1], [172800, Model.AgeUnit.DAYS, 2],
+      ]) {
+        check("age at " + delta + " seconds",
+              JSON.stringify(Model.age(10, 10 + delta)), JSON.stringify({ unit: unit, value: value }))
+      }
+      if (Quickshell.env("SW_QML_LANGUAGE") === "en") {
+        check("hour age label", barPanel.dictationMeta({ createdAt: 1 }, 3601), "1h ago")
+        check("day age label", barPanel.dictationMeta({ createdAt: 1 }, 86401), "1d ago")
+      }
+      if (Quickshell.env("SW_QML_UNKNOWN_AGE") === "1") {
+        check("unknown age unit preserves other metadata",
+              barPanel.dictationMeta({ words: 2, audioSeconds: 12, createdAt: "unknown-age-fixture" }, 121),
+              "2 words · 12s")
+      }
+    }
+
+    // The panel's window exists only once the shell has loaded.
+    property Timer barCentreStart: Timer {
+      interval: 0
+      onTriggered: harness.barCentreChecks()
+    }
+
+    function barCentreChecks() {
+      check("the 4.6.0 bar has no centre hold", typeof shellBar.setCenterHoverRevealSuppressed, "undefined")
+      barPanel.bar = legacyBar
+      barPanel.openPanel()
+      check("a panel in the middle of the bar opens centred", barPanel.centredOnBar, true)
+      barCentreHeld.start()
+    }
+
+    property Timer barCentreHeld: Timer {
+      interval: 0
+      onTriggered: harness.barCentreReleased()
+    }
+
+    function barCentreReleased() {
+      check("and holds the legacy bar's centre", JSON.stringify(legacyBar.calls), "[true]")
+      barPanel.close()
+      check("until it closes", JSON.stringify(legacyBar.calls), "[true,false]")
+      barPanel.bar = shellBar
+      barPanel.openPanel()
+      check("it opens centred on the 4.6.0 bar too", barPanel.opened && barPanel.centredOnBar, true)
+      // Queued after the panel's own deferred hold, so that hold runs on the 4.6.0 bar first.
+      Qt.callLater(function() {
+        barPanel.close()
+        check("and closes there", barPanel.opened, false)
+        harness.powerSwitchChecks()
+      })
+    }
+
+    readonly property var tones: [{ value: "casual", label: "Casual" }, { value: "formal", label: "Formal" }]
 
     // ---- The bar widget's on/off switch --------------------------------------
     // Driven against `true` in place of systemctl, so nothing here reaches a
     // real service; the snapshots the daemon would send are handed in directly.
-    function snapshot(service, running) {
+    function snapshot(service, running, toneApplies) {
       service.applyStatus(JSON.stringify(running
-        ? { ok: true, running: true, serviceUnit: "superwhisper.service" }
+        ? { ok: true, running: true, serviceUnit: "superwhisper.service", toneApplies: toneApplies, tones: harness.tones }
         : { ok: true, running: false, error: "Superwhisper is not running" }), ++service._snapshotSeq)
     }
 
     function powerSwitchChecks() {
       var service = barPanel.service
-      service.serviceControl = "true"
-      service.cli = "true"
       var fg = barPanel.barForeground
       var dimmed = Qt.darker(fg, 1.55)
 
@@ -78,6 +179,30 @@ ShellRoot {
       check("the switch is still the first stop", barPanel.rows[0], "power")
       check("no quit row while running", barPanel.rows.indexOf("quit"), -1)
       check("the bar icon is undimmed", String(barPanel.barIconColor), String(fg))
+
+      console.log("tone follows the writing style")
+      check("a snapshot that says nothing offers Tone", barPanel.rows.indexOf("tone") > 0, true)
+      snapshot(service, true, false)
+      check("a style without a tone hides it", barPanel.rows.indexOf("tone"), -1)
+      check("and keeps the rows around it", barPanel.rows.indexOf("microphone"), barPanel.rows.indexOf("language") + 1)
+      snapshot(service, true, true)
+      check("a style with a tone brings it back", barPanel.rows.indexOf("tone"), barPanel.rows.indexOf("language") + 1)
+      check("and its choices", barPanel.optionsFor("tone").length, tones.length)
+      barPanel.cursorActive = true
+      barPanel.openPage("tone")
+      check("the Tone page opens again", barPanel.page, "tone")
+      snapshot(service, true, false)
+      check("switching to a style without a tone closes the open Tone page", barPanel.page, "")
+      check("the cursor goes to the row above", barPanel.currentRow, "language")
+      check("such a style offers no tones", barPanel.optionsFor("tone").length, 0)
+      barPanel.activate("tone")
+      check("so its page cannot open", barPanel.page, "")
+      barPanel.openPage("language")
+      snapshot(service, true, true)
+      snapshot(service, true, false)
+      check("another open page stays open", barPanel.page, "language")
+      barPanel.leavePage()
+      snapshot(service, true, true)
 
       console.log("choice pages: the cursor by click and by keyboard")
       barPanel.cursorActive = true
@@ -145,7 +270,37 @@ ShellRoot {
     }
   }
 
-  BarPanel {
-    id: barPanel
+  PluginBarApi {
+    id: shellBar
+    pluginId: "superwhisper.panel"
+    moduleName: "superwhisper.panel"
+    foreground: Commons.Color.foreground
+    barForeground: Commons.Color.foreground
+    urgent: Commons.Color.urgent
+  }
+
+  QtObject {
+    id: legacyBar
+    property color foreground: shellBar.foreground
+    property color barForeground: shellBar.barForeground
+    property color urgent: shellBar.urgent
+    property string fontFamily: shellBar.fontFamily
+    property var calls: []
+
+    function setCenterHoverRevealSuppressed(value) {
+      calls.push(value)
+    }
+  }
+
+  // A window, so the panel can find itself in the middle of the bar.
+  FloatingWindow {
+    implicitWidth: 600
+    implicitHeight: 40
+
+    BarPanel {
+      id: barPanel
+      anchors.centerIn: parent
+      bar: shellBar
+    }
   }
 }

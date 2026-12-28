@@ -40,6 +40,9 @@
           "id": "omarchy.weather"
         },
         {
+          "id": "io.github.tymurbogach.replicant"
+        },
+        {
           "id": "mghizdavet.rss",
           "language": "English"
         },
@@ -98,7 +101,7 @@
       ],
       "tray": [
         {
-          "id": "custom.agent-usage"
+          "id": "omarchy.agents"
         },
         {
           "id": "bt.codecs"

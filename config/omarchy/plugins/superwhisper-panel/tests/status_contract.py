@@ -5,9 +5,12 @@ Runs standalone. If this passes, a contributor can develop the panel without
 Superwhisper, and the panel holds no copy of any list the daemon owns.
 """
 import json, os, subprocess, sys, time
+from contextlib import contextmanager
 from pathlib import Path
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
+os.environ["SW_LANG"] = "en"
 
 
 # The panel is Omarchy's, so the contract is pinned to a Hyprland session;
@@ -16,7 +19,8 @@ HYPRLAND = {"XDG_CURRENT_DESKTOP": "Hyprland"}
 KDE = {"XDG_CURRENT_DESKTOP": "KDE", "HYPRLAND_INSTANCE_SIGNATURE": ""}
 
 
-def snapshot(*flags, runtime=None, desktop=HYPRLAND, helper=(), env=None, command=None):
+@contextmanager
+def fixture_runtime(*flags, runtime=None):
   if runtime:
     flags = (*flags, "--runtime", str(runtime))
   daemon = subprocess.Popen([sys.executable, str(ROOT / "tools/fake-daemon.py"), *flags],
@@ -27,13 +31,21 @@ def snapshot(*flags, runtime=None, desktop=HYPRLAND, helper=(), env=None, comman
     while not (Path(runtime) / "control.sock").exists():
       assert time.monotonic() < deadline, "fixture daemon never opened its socket"
       time.sleep(.02)
-    out = subprocess.run(command or [sys.executable, str(ROOT / "status.py"), *helper], capture_output=True, text=True,
-                         env=dict(os.environ, SUPERWHISPER_RUNTIME=runtime, **desktop, **(env or {})), timeout=20)
-    assert out.returncode == 0, out.stderr
-    return json.loads(out.stdout)
+    yield runtime
   finally:
     daemon.terminate()
     daemon.wait(timeout=5)
+
+
+def read_snapshot(runtime, desktop, helper=(), env=None, command=None):
+  out = subprocess.run(command or [sys.executable, "-I", str(ROOT / "status.py"), *helper], capture_output=True, text=True,
+                       env=dict(os.environ, SUPERWHISPER_RUNTIME=runtime, **desktop, **(env or {})), timeout=20)
+  assert out.returncode == 0, out.stderr
+  return json.loads(out.stdout)
+
+def snapshot(*flags, runtime=None, desktop=HYPRLAND, helper=(), env=None, command=None):
+  with fixture_runtime(*flags, runtime=runtime) as runtime:
+    return read_snapshot(runtime, desktop, helper, env, command)
 
 
 def rows_of(*flags, desktop=HYPRLAND):
@@ -66,6 +78,7 @@ s = snapshot("--phase", "recording")
 assert s["ok"] and s["running"] and s["ready"], s
 assert s["phase"] == "recording", s
 assert s["processing"] == "offline", s
+assert s["locale"] == {"code": "en", "direction": "ltr"}, s["locale"]
 
 for mode, notice in (("cloud", "Switched to Offline Lite"), ("offline", None), ("offline_lite", None)):
     switched = snapshot("--processing", mode, "--offline-switch", "Offline Lite")
@@ -88,7 +101,8 @@ assert s["microphone"] == "alsa_input.usb-Fixture", s
 
 # `--panel` is the bar's own rows: the whole snapshot's first ones, with the same values.
 BAR = ("ok", "running", "cli", "serviceUnit", "ready", "phase", "processing", "processingOptions",
-       "language", "languageLabel", "languages", "tone", "tones", "microphone", "microphones", "last")
+       "language", "languageLabel", "languages", "tone", "tones", "writingStyle", "toneApplies",
+       "microphone", "microphones", "last", "locale")
 bar = snapshot("--phase", "recording", helper=("--panel",))
 assert list(bar) == list(BAR) and list(s)[:len(BAR)] == list(BAR), (list(bar), list(s))
 # Each fixture daemon stamps its last dictation as it starts.
@@ -104,13 +118,18 @@ with tempfile.TemporaryDirectory() as session:
   by_import = snapshot("--phase", "recording", command=[
     sys.executable, "-I", "-X", f"pycache_prefix={session}{kept_in}", "-c", imported, str(ROOT / "status.py")])
   kept = [str(path) for path in Path(session + kept_in).rglob("status.*.pyc")]
+  assert not list(Path(session + kept_in).rglob("account_stats.*.pyc")), "bar loaded Account formatting"
 assert unstamped(by_import) == unstamped(bar), by_import
 assert len(kept) == 1, kept
 
 # The configured language is named even when this mode cannot use it, so the panel
 # can say so rather than showing a bare code.
 assert s["language"] == "el" and s["languageLabel"] == "Greek", s
-assert not any(r["value"] == "el" for r in snapshot("--processing", "offline_lite")["languages"])
+lite = snapshot("--processing", "offline_lite", "--language", "hi")
+assert lite["languages"] == s["languages"]
+assert not any(r["value"] == "hi" for r in lite["languages"])
+language = next(row for group in lite["configuration"] for row in group["rows"] if row["key"] == "language")
+assert language["value"] == "hi" and language["display"] == "Hindi", language
 
 # The panel must act on the install it is reading. A development service owns a
 # different socket, wrapper and unit; sending an action to the release wrapper
@@ -150,21 +169,23 @@ with tempfile.TemporaryDirectory() as parent:
 
 # The configuration screen: the window renders whatever arrives here, so the
 # shape is the contract rather than any individual setting.
-screen = s["configuration"]
+screen = snapshot("--processing", "cloud", "--language", "en")["configuration"]
 assert [g["group"] for g in screen] == ["General", "Vocabulary", "Sound", "Keyboard shortcuts",
                                         "Application", "History"], screen
-assert [r["key"] for r in screen[0]["rows"]] == ["language", "tone", "processing",
-                                                 "indicator"], screen[0]
+assert [r["key"] for r in screen[0]["rows"]] == ["language", "tone", "writingStyle", "customInstructions", "rewriteLevel", "processing",
+                                                 "realtime", "realtimeFloating", "indicator"], screen[0]
 assert [r["key"] for r in screen[1]["rows"]] == ["autoVocabulary", "agentVocabulary"], screen[1]
 seen = {}
 for group in screen:
     assert group["rows"], group
     for row in group["rows"]:
-        assert set(row) - {"requires", "also", "optionHelp", "info"} == {"key", "label", "kind", "action", "control",
-                                                   "value", "display", "options", "set",
-                                                   "help"}, row
+        assert set(row) - {"requires", "also", "optionHelp", "info", "installedLabel", "bound",
+                           "managed", "chords", "rowHelp", "deviceLabel", "disabled", "conflicts"} == {
+            "key", "label", "kind", "action", "control", "value", "display", "options", "set", "help"}, row
         assert row["control"] in ("scale", "segmented", "switch", "slider",
-                                  "picker", "cycle", "text"), row
+                                  "picker", "cycle", "text", "editor"), row
+        # An editor row opens its own dialog, and only that row is one.
+        assert (row["control"] == "editor") == (row["key"] == "customInstructions"), row
         assert row["label"] and row["help"], row
         assert row["kind"] in ("choice", "switch", "slider", "text"), row
         # A level with no device to set draws as text rather than a slider that
@@ -178,11 +199,12 @@ for group in screen:
         # A switch is exactly two states, so the window can draw one.
         if row["kind"] == "switch":
             assert [o["value"] for o in row["options"]] == ["true", "false"], row
+            assert isinstance(row.get("disabled", False), bool), row
         # A row that offers choices must be able to apply one, and a row that
         # cannot be applied must not pretend to offer any. A slider carries a
         # range rather than a list, so it has commands and no options.
         if row["kind"] in ("choice", "switch"):
-            assert bool(row["options"]) == bool(row["set"]), row
+            assert (bool(row["options"]) and not row.get("disabled")) == bool(row["set"]), row
         else:
             assert not row["options"], row
         for option in row["options"]:
@@ -191,8 +213,135 @@ for group in screen:
             assert {"value", "label"} <= set(option) <= {"value", "label"} | extra \
                 and option["label"], option
         seen[row["key"]] = row
-assert len(seen) == 20, sorted(seen)
+assert len(seen) == 26, sorted(seen)
+assert seen["playback"]["optionHelp"]["muffle"] == "Other audio drops to a muffled beat, like music through a wall."
 assert seen["agentVocabulary"]["control"] == "text", seen["agentVocabulary"]
+
+# Dictate offers Realtime only when the daemon reports an engine for this selection.
+realtime = rows_of("--processing", "cloud", "--language", "en")["realtime"]
+english = json.loads((ROOT / "i18n/en.json").read_text())
+assert realtime == {
+    "key": "realtime", "label": english["schema.realtime.label"], "kind": "switch", "control": "switch",
+    "action": None, "value": "false", "display": "Off", "disabled": False,
+    "options": [{"value": "true", "label": "On"}, {"value": "false", "label": "Off"}],
+    "set": [["general", "set", "realtimeOutput", "%j"]],
+    "help": english["schema.realtime.help"],
+}, realtime
+disabled = rows_of("--processing", "cloud", "--usage-exhausted")["realtime"]
+assert disabled == dict(realtime, disabled=True, set=[],
+                        help=english["schema.realtime.proHelp"]), disabled
+assert not rows_of("--processing", "cloud", "--usage-exhausted", "--licensed")["realtime"]["disabled"]
+for processing, language in (("cloud", "auto"), ("cloud", "ru"),
+                             ("offline", "hi"), ("offline_lite", "hi")):
+    rows = rows_of("--processing", processing, "--language", language)
+    assert "realtime" not in rows and "realtimeFloating" not in rows, rows
+
+for mode in ("offline", "offline_lite"):
+    local = rows_of("--processing", mode, "--language", "en", "--usage-exhausted", "--realtime")
+    assert local["realtime"] == dict(realtime, value="true", display="On"), local["realtime"]
+    assert "realtimeFloating" in local, mode
+
+
+def visible(rows, key):
+    row = rows.get(key)
+    if not row:
+        return False
+    requires = row.get("requires")
+    if not requires:
+        return True
+    needed = requires["value"] if isinstance(requires["value"], list) else [requires["value"]]
+    return rows[requires["key"]]["value"] in needed
+
+
+cloud = ("--processing", "cloud", "--language", "en")
+writing_options = json.loads((ROOT.parents[2] / "src/writing_style/options.json").read_text())
+for key, setting, offered in [
+    ("writingStyle", "linux.writingStyle", "writingStyles"),
+    ("rewriteLevel", "rewriteLevel", "rewriteLevels"),
+]:
+    row = seen[key]
+    expected = [(option["value"], option["label"]) for option in writing_options[offered]]
+    assert row["control"] == "segmented" and row["value"] == expected[0][0], row
+    assert [(option["value"], option["label"]) for option in row["options"]] == expected, row
+    assert row["set"] == [["general", "set", setting, "%j"]], row
+assert seen["rewriteLevel"]["help"] == english["schema.rewriteLevel.help"], seen["rewriteLevel"]
+# Each style says what it does, so Message never shows the As spoken help.
+style_help = {option["value"]: english[f"schema.writingStyle.{option['value']}.help"]
+              for option in writing_options["writingStyles"]}
+assert seen["writingStyle"]["optionHelp"] == style_help and len(set(style_help.values())) == 3, seen["writingStyle"]
+for mode in ("cloud", "offline", "offline_lite"):
+    rows = rows_of("--processing", mode)
+    assert visible(rows, "tone") and visible(rows, "writingStyle"), rows
+    assert visible(rows, "rewriteLevel") == (mode == "cloud"), rows
+    assert rows["writingStyle"]["help"] == style_help["message"], rows["writingStyle"]
+    voice = rows_of("--processing", mode, "--writing-style", "voice")
+    assert voice["writingStyle"]["help"] == style_help["voice"], voice["writingStyle"]
+    assert voice["writingStyle"]["display"] == "As spoken", voice
+    assert not visible(voice, "tone") and not visible(voice, "rewriteLevel"), voice
+    # Custom runs in Cloud only: the offline modes write it as Message, so its Tone stays.
+    custom = rows_of("--processing", mode, "--writing-style", "custom", "--custom-instructions", "Use bullets.")
+    assert custom["writingStyle"]["help"] == style_help["custom"], custom["writingStyle"]
+    assert custom["writingStyle"]["help"].startswith("Cloud only."), custom["writingStyle"]
+    assert visible(custom, "tone") == (mode != "cloud") and not visible(custom, "rewriteLevel"), custom
+    assert visible(custom, "customInstructions") == (mode == "cloud"), custom
+    assert not visible(rows, "customInstructions") and not visible(voice, "customInstructions"), rows
+    # A daemon from before styles always uses the Tone, even with a style saved by a newer release.
+    old = rows_of("--processing", mode, "--writing-style", "voice", "--no-writing-options")
+    assert visible(old, "tone") and "writingStyle" not in old and "rewriteLevel" not in old, old
+    assert "customInstructions" not in old, old
+# A legacy pair hears offline and cleans up with S1-Language, so Custom runs and its instructions can be edited.
+pair = ("--processing", "offline", "--legacy-pair", "--custom-instructions", "Use bullets.")
+legacy = rows_of(*pair, "--writing-style", "custom")
+assert legacy["processing"]["value"] == "legacy", legacy["processing"]
+assert visible(legacy, "customInstructions") and not visible(legacy, "tone"), legacy
+assert legacy["customInstructions"]["value"] == "Use bullets.", legacy["customInstructions"]
+legacy = rows_of(*pair, "--writing-style", "message")
+assert visible(legacy, "tone") and not visible(legacy, "customInstructions"), legacy
+custom = ("--processing", "cloud", "--writing-style", "custom")
+written = "Use short bullet points.\n\tKeep  every name and number."
+instructions = rows_of(*custom, "--custom-instructions", written)["customInstructions"]
+assert instructions == {
+    "key": "customInstructions", "label": english["schema.customInstructions.label"], "kind": "text",
+    "control": "editor", "action": None, "value": written,
+    "display": "Use short bullet points. Keep every name\u2026", "options": [],
+    # The new value goes in on stdin, never as an argument other users can list.
+    "set": [["general", "set", "linux.customInstructions", "--stdin"]],
+    "help": english["schema.customInstructions.help"], "requires": {"key": "writingStyle", "value": "custom"},
+}, instructions
+empty = rows_of(*custom)["customInstructions"]
+assert empty["value"] == "" and empty["display"] == english["schema.customInstructions.empty"], empty
+# The daemon cuts the line; the helper shows it as it came and makes none of its own.
+unsent = rows_of(*custom, "--custom-instructions", written, "--no-instructions-preview")["customInstructions"]
+assert unsent["value"] == written and unsent["display"] == english["schema.customInstructions.empty"], unsent
+# The bar hides its Tone row while the style uses none in this mode.
+for flags, style, applies in (((), "message", True), (("--writing-style", "voice"), "voice", False),
+                              (custom, "custom", False),
+                              (("--processing", "offline", "--writing-style", "custom"), "custom", True),
+                              (("--writing-style", "voice", "--no-writing-options"), "", True)):
+    drawn = snapshot(*flags, helper=("--panel",))
+    assert (drawn["writingStyle"], drawn["toneApplies"]) == (style, applies), (flags, style)
+    assert "customInstructions" not in json.dumps(drawn), drawn
+panel = (ROOT / "Panel.qml").read_text()
+for rule in ('readonly property bool canChooseTone: sw.toneApplies',
+             'canChooseTone ? [{ id: "tone"',
+             'if (id === "tone") return canChooseTone ? sw.tones : []'):
+    assert rule in panel, f"Panel.qml must hide the Tone row and its choices for a style without one: {rule}"
+assert "parsed.toneApplies" in service, "Service.qml must read the bar snapshot's toneApplies"
+assert "realtimeFloating" not in rows_of(*cloud, "--realtime", "--usage-exhausted")
+assert "realtimeFloating" not in rows_of("--processing", "cloud", "--language", "auto")
+for mode in ("cloud", "offline", "offline_lite"):
+    selection = ("--processing", mode, "--language", "en")
+    assert not visible(rows_of(*selection), "realtimeFloating"), mode
+    for flag, value, display in (("--realtime-inline", "false", "Off"),
+                                 ("--no-realtime-inline", "true", "On")):
+        live = rows_of(*selection, "--realtime", flag)
+        floating = live["realtimeFloating"]
+        assert visible(live, "realtimeFloating"), mode
+        assert floating["value"] == value and floating["display"] == display, floating
+        assert floating["label"] == english["schema.realtimeFloating.label"], floating
+        assert floating["help"] == english["schema.realtimeFloating.help"], floating
+        assert floating["set"] == [["general", "set", "linux.realtimeInline", "%notbool"]], floating
+assert seen["realtimeFloating"]["requires"] == {"key": "realtime", "value": "true"}
 
 # Rules between rows travel as data, so the window applies them without knowing
 # any setting by name: a dependent row names the row and value it needs, and a
@@ -228,6 +377,10 @@ assert rows_of("--processing", "cloud")["processing"]["action"] is None
 offline = rows_of("--processing", "offline")
 assert offline["processing"]["action"]["label"] == "Delete", offline["processing"]
 assert offline["processing"]["action"]["confirm"], "deleting models must ask first"
+# The installed size sums only the models this mode has on disk.
+assert offline["processing"]["installedLabel"] == "2.4 GB", offline["processing"]
+assert rows_of("--processing", "offline", "--models-missing")["processing"]["installedLabel"] == "400 MB"
+assert "installedLabel" not in rows_of("--processing", "cloud")["processing"]
 # One request that unloads before deleting, not a file-by-file removal under
 # workers that still hold the models.
 # Deleting moves off the mode first: here Offline Lite still lacks its model,
@@ -245,13 +398,61 @@ assert action["commands"] == [["models", "prepare"]], action  # queues every mis
 downloading = rows_of("--processing", "offline", "--models-missing", "--downloading")["processing"]
 progress = dict(downloading["progress"])
 models_progress = progress.pop("models")
-assert progress == {"fraction": 0.25, "label": "Downloading 25%"}, downloading
-# Per model, so the window can keep measuring against what was missing at the
-# start: a finished model counts as whole rather than dropping out.
+assert progress == {"fraction": 0.25, "state": "downloading", "activeId": "cohere-transcription",
+                    "doneBytes": 500_000_000, "totalBytes": 2_000_000_000, "bytesPerSec": 18_400_000,
+                    "etaSeconds": 82, "label": "Downloading 25%",
+                    "detail": "18.4 MB/s · 1m 22s left",
+                    "bytesLabel": "500 MB / 2.0 GB"}, downloading
+# The panel passes through downloadProgress.models from the daemon.
 assert models_progress == [
-    {"id": "transcription", "ready": False, "done": 500_000_000, "total": 2_000_000_000},
+    {"id": "cohere-transcription", "ready": False, "done": 500_000_000, "total": 2_000_000_000},
     {"id": "vocabulary", "ready": True, "done": 400_000_000, "total": 400_000_000}], models_progress
+for processing, language, model in (("offline_lite", "en", "cohere-transcription-nano"),
+                                    ("offline", "ru", "transcription"),
+                                    ("offline_lite", "ru", "transcription")):
+    routed = rows_of("--processing", processing, "--language", language, "--downloading")["processing"]
+    assert routed["progress"]["activeId"] == model, routed
+    assert routed["progress"]["models"][0]["id"] == model, routed
 assert downloading["action"] is None, downloading
+for stage, label in (("waiting", "Waiting for connection..."), ("verifying", "Verifying..."),
+                     ("extracting", "Extracting...")):
+  shown = rows_of("--processing", "offline", "--download-state", stage)["processing"]["progress"]
+  assert (shown["state"], shown["label"], shown["detail"]) == (stage, label, ""), shown
+  assert shown["bytesPerSec"] is None and shown["etaSeconds"] is None, shown
+
+sys.path.insert(0, str(ROOT))
+from status import model_row
+published = dict(downloading["progress"], detail="Daemon display text", bytesLabel="Daemon byte text")
+assert model_row({"downloadProgress": published})["progress"] is published
+
+# A pre-progress daemon may report a damaged destination at full size.
+mode = {"processing": "offline", "active": "first", "queued": ["repair"],
+        "selectionModels": [{"id": model, "ready": False} for model in ("first", "repair")],
+        "models": [{"id": "first", "sizeBytes": 2_000,
+                    "download": {"state": "downloading", "bytes": 1_000}},
+                   {"id": "repair", "sizeBytes": 4_000, "diskBytes": 4_000, "partialBytes": 500}]}
+shown = model_row(mode)["progress"]
+assert shown == {"fraction": 0.25, "label": "Downloading 25%", "models": [
+    {"id": "first", "ready": False, "done": 1_000, "total": 2_000},
+    {"id": "repair", "ready": False, "done": 500, "total": 4_000}]}, shown
+mode["models"][0]["download"]["state"] = "waiting"
+assert model_row(mode)["progress"] == dict(shown, label="Waiting for connection...")
+mode["active"] = "unrelated"
+mode["models"].append({"id": "unrelated", "download": {"state": "waiting"}})
+assert model_row(mode)["progress"] == shown
+mode["downloadProgress"] = None
+assert "progress" not in model_row(mode)
+
+# Atomic select+prepare requires a daemon that exposes downloadProgress; older daemons need two commands.
+mode_choices = {"processing": "cloud", "processingModes": [
+    {"value": "cloud", "label": "Cloud", "missing": [], "downloadBytes": 0},
+    {"value": "offline_lite", "label": "Offline Lite", "missing": ["parakeet"], "downloadBytes": 680_000_000}]}
+legacy_lite = next(o for o in model_row(mode_choices)["options"] if o["value"] == "offline_lite")
+assert legacy_lite["download"] == [["models", "select", "offline_lite"], ["models", "prepare"]], legacy_lite
+current_lite = next(
+    o for o in model_row(dict(mode_choices, downloadProgress=None))["options"]
+    if o["value"] == "offline_lite")
+assert current_lite["download"] == [["models", "select", "offline_lite", "--prepare"]], current_lite
 
 # An off-ladder retention still reads as a period, and reads singular at one.
 assert seen["retention"]["display"] == "2 weeks", seen["retention"]
@@ -272,6 +473,95 @@ assert len(cloud_language["options"]) > 10, cloud_language
 assert cloud_language["control"] == "picker", cloud_language
 # Pill is one of the three the indicator offers.
 assert [o["label"] for o in seen["indicator"]["options"]] == ["Edge glow", "Pill", "Off"]
+def keyboard_rows(mode):
+    return next(group["rows"] for group in snapshot("--omarchy-shortcuts", mode)["configuration"]
+                if group["group"] == "Keyboard shortcuts")
+
+
+bridge = keyboard_rows("bridge")
+assert keyboard_rows("unmanaged") == bridge
+assert [row["key"] for row in bridge] == ["hold", "toggle", "mouse", "send", "paste_last"], bridge
+assert all(row["control"] == "cycle" and row["set"] for row in bridge), bridge
+assert bridge[0]["display"] == "RightAlt \u00b7 F9 \u00b7 RightControl", bridge[0]
+assert "Omarchy also binds RightAlt and F9." in bridge[0]["help"], bridge[0]
+# Settings keeps Omarchy's keys in front of a chord it has just picked, and its
+# recorder refuses a key Omarchy maps to another action: both read these.
+assert bridge[0]["system"] == ["RightAlt", "F9"] and bridge[1]["system"] == ["Alt+Space"], bridge
+assert bridge[0]["systemTaken"] == ["Alt+Space", "Escape", "Super+Return"], bridge[0]
+assert bridge[1]["systemTaken"] == ["RightAlt", "F9", "Escape", "Super+Return"], bridge[1]
+# Nor are they offered as presets there: saving one fails the daemon's conflict
+# check and the row snaps back. Toggle's own Alt+Space stays, as its saved value.
+for row in bridge[:2]:
+    offered = [o["value"] for o in row["options"]]
+    assert not set(offered) & set(row["systemTaken"]) - {row["value"]}, (row["key"], offered)
+assert "RightAlt" not in [o["value"] for o in bridge[1]["options"]], bridge[1]
+assert "Alt+Space" in [o["value"] for o in bridge[1]["options"]], bridge[1]
+assert all("system" not in row and "systemTaken" not in row for row in bridge[2:4]), bridge
+# Each choice carries how the row reads once it is saved, Omarchy's keys first,
+# so Settings draws a pick without a joining rule of its own and never flashes
+# Disabled. Recording a new chord has no such reading.
+picked = {(row["key"], o["value"]): (o.get("display"), o.get("chords")) for row in bridge[:2] for o in row["options"]}
+assert picked[("hold", "")] == ("RightAlt \u00b7 F9", ["RightAlt", "F9"]), picked
+assert picked[("hold", "RightAlt")] == ("RightAlt \u00b7 F9", ["RightAlt", "F9"]), picked
+assert picked[("hold", "RightControl")] == (bridge[0]["display"], bridge[0]["chords"]), picked
+assert picked[("hold", "RightSuper")] == ("RightAlt \u00b7 F9 \u00b7 RightSuper", ["RightAlt", "F9", "RightSuper"]), picked
+assert picked[("toggle", "")] == ("Alt+Space", ["Alt+Space"]), picked
+assert picked[("toggle", "Alt+Space")] == (bridge[1]["display"], bridge[1]["chords"]), picked
+assert picked[("toggle", "DoubleTap")] == ("Double-tap RightControl", ["RightControl"]), picked
+assert picked[("hold", "__custom__")] == picked[("toggle", "__custom__")] == (None, None), picked
+assert all("display" not in o for row in bridge[2:] for o in row["options"]), bridge
+
+for mode, displays in (
+    ("managed", ["RightAlt \u00b7 F9", "Alt+Space", "Escape", "Super+Return"]),
+    ("empty", ["Managed by Omarchy"] * 3 + ["Off"]),
+):
+    managed = keyboard_rows(mode)
+    assert [row["key"] for row in managed] == ["hold", "toggle", "cancel", "send", "paste_last"], managed
+    assert [row["display"] for row in managed] == displays + ["Disabled"], managed
+    for row in managed:
+        assert row["kind"] == row["control"] == "text" and row["managed"] is True, row
+        assert row["action"] is None and row["options"] == row["set"] == [], row
+        assert "Omarchy also binds" not in row["help"] and "Record shortcut" not in row["help"], row
+        assert row["info"] == row["help"], row
+    for row in managed[:3]:
+        assert "~/.config/hypr/bindings.lua" in row["help"], row
+        assert "Setup > Defaults > Dictation" in row["help"], row
+    assert "~/.config/omarchy/defaults/dictation-send" in managed[3]["help"], managed[3]
+
+# Older or incomplete snapshots still give the managed rows a readable label.
+import importlib.util
+spec = importlib.util.spec_from_file_location("panel_status", ROOT / "status.py")
+panel = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(panel)
+partial = panel.omarchy_shortcut_rows({"hold": "RightAlt", "cancel": "", "send": ["Super+Return"]})
+assert [row["display"] for row in partial] == ["RightAlt", "Managed by Omarchy", "Managed by Omarchy", "Off"], partial
+assert panel.retention_label(1002 * 86400) == "1002 days"
+missing = panel.omarchy_shortcut_rows(None)
+assert [row["display"] for row in missing] == ["Managed by Omarchy"] * 3 + ["Off"], missing
+# Daemon chords are filtered the same way on managed and editable rows.
+odd = panel.omarchy_shortcut_rows({}, {"hold": ["", "Super+X", None], "toggle": "Super+T", "cancel": None})
+assert [row["chords"] for row in odd] == [["Super+X"], [], [], []], odd
+assert [row["display"] for row in odd][:2] == ["Super+X", "Managed by Omarchy"], odd
+# Omarchy binds no re-paste key: a chord saved for it reads as not registered, never as Omarchy's.
+unbound = panel.unbound_paste_last_row("Re-paste last dictation", {"paste_last": "Ctrl+Alt+V"}, "")
+assert unbound["display"] == "Ctrl+Alt+V \u00b7 not registered", unbound
+# The overlaps the daemon reports for a row are neither offered there nor taken by its recorder.
+for desktop, key, paste_last, taken in (
+    (KDE, "cancel", "Shift+Escape", ["Escape"]), (HYPRLAND, "cancel", "Ctrl+Escape", ["Escape"]),
+    (HYPRLAND, "send", "Ctrl+Alt+Space", ["Space"]), (HYPRLAND, "send", "Ctrl+Alt+V", [])):
+  with patch.dict(os.environ, desktop):
+    row = panel.shortcut_row(key, "", {"hold": "F9", "paste_last": paste_last}, "",
+                             paste_last_options={"conflicts": {key: taken, "toggle": ["F9"]}})
+    older = panel.shortcut_row(key, "", {"hold": "F9", "paste_last": paste_last}, "")
+  presets = panel.SHORTCUT_PRESETS if desktop is HYPRLAND else panel.DESKTOP_SHORTCUT_PRESETS
+  hidden = set(presets[key]) - {o["value"] for o in row["options"]} - {paste_last}
+  assert hidden == set(taken) and row["conflicts"] == [paste_last, *taken], (desktop, row)
+  # Without a report no overlap is guessed, and the daemon still refuses one.
+  assert older["conflicts"] == [paste_last], older
+for mapped, chords in (("Super+T", ["Ctrl+Space"]), (["", "Super+T", None], ["Super+T", "Ctrl+Space"])):
+  editable = panel.shortcut_row("toggle", "Toggle recording", {"toggle": "Ctrl+Space"}, "", None, {"toggle": mapped})
+  assert editable["chords"] == chords, editable
+
 # Elsewhere the glow is drawn as the pill, so only Pill and Off are offered,
 # and a saved glow reads as the pill; shortcuts offer chords the portal takes.
 kde = rows_of(desktop=KDE)
@@ -281,13 +571,18 @@ assert all("Right" not in o["label"] for o in kde["toggle"]["options"]), kde["to
 # Cancel has a row there (Escape while recording, Shift+Escape otherwise); Hyprland keeps Escape unlisted.
 assert [o["label"] for o in kde["cancel"]["options"]][:2] == ["Escape", "Shift+Escape"], kde["cancel"]
 assert "F9" in [o["label"] for o in kde["hold"]["options"]], kde["hold"]
+for indicator in (seen["indicator"], kde["indicator"]):
+    assert indicator["help"] == "How recording shows on screen.", indicator
 assert "cancel" not in rows_of(), "Hyprland lists no cancel row"
 # The window sends the recorder's pause again when this reads false, so it arrives as the daemon gave it, and null where it gave none.
 assert s["desktopPaused"] is None, "Hyprland: the daemon reports no desktop pause"
 for how, paused in (("held", False), ("paused", True), ("refused", False)):
     there = snapshot("--desktop-shortcuts", how, desktop=KDE)
     assert there["desktopPaused"] is paused, (how, there["desktopPaused"])
-    shown = {row["key"]: row["display"] for group in there["configuration"] for row in group["rows"]}
+    rows = {row["key"]: row for group in there["configuration"] for row in group["rows"]}
+    shown = {key: row["display"] for key, row in rows.items()}
+    assert rows["toggle"]["bound"] is True, rows["toggle"]
+    assert rows["hold"]["bound"] is (how != "refused"), rows["hold"]
     assert shown["toggle"] == "Alt+Space", (how, shown["toggle"])
     assert shown["hold"] == ("RightAlt · already in use" if how == "refused" else "RightAlt"), (how, shown["hold"])
 assert "desktopPaused" not in snapshot("--desktop-shortcuts", "paused", desktop=KDE, helper=("--panel",)), "the bar draws no pause"
@@ -301,6 +596,23 @@ assert seen["send"]["value"] == "" and seen["send"]["options"][0]["value"] == "S
 assert seen["send"]["set"] == [["shortcuts", "set", "send", "%chord"]], seen["send"]
 assert seen["send"]["info"], seen["send"]
 assert "send" not in kde, "Only Hyprland's key hook sees a key during the hold"
+# Re-paste is opt-in and available through both native and desktop routes.
+for row in (seen["paste_last"], kde["paste_last"]):
+    assert row["label"] == "Re-paste last dictation", row
+    assert row["value"] == "" and row["display"] == "Disabled", row
+    assert row["set"] == [["shortcuts", "set", "paste_last", "%chord"]], row
+    assert {"ctrl+v", "ctrl+shift+v", "shift+insert"} <= set(row["conflicts"]), row
+    assert {"", "F10", "Ctrl+Alt+V"} <= {o["value"] for o in row["options"]}, row
+collision = panel.shortcut_row("paste_last", "Re-paste last dictation", {"toggle": "Alt+Ctrl+V"},
+                               "", paste_last_options={"presets": ["Ctrl+Alt+V", "F10"]})
+assert "Ctrl+Alt+V" not in {o["value"] for o in collision["options"]}, collision
+assert "Alt+Ctrl+V" in collision["conflicts"], collision
+# Through a whole snapshot, the daemon's overlaps reach the re-paste recorder as they are.
+assert {"Escape", "Ctrl+Escape", "Ctrl+Alt+Shift+Super+Escape"} <= set(seen["paste_last"]["conflicts"]), seen["paste_last"]
+there = {row["key"]: row for group in snapshot("--desktop-shortcuts", "held", desktop=KDE)["configuration"]
+         for row in group["rows"]}["paste_last"]
+assert "Shift+Escape" in there["conflicts"] and "Ctrl+Escape" not in there["conflicts"], there
+
 # A shortcut offers the common chords, whatever is set now, Disabled, and the
 # one option that records instead of applying.
 for key in ("hold", "toggle"):
@@ -321,13 +633,16 @@ assert [o["value"] for o in seen["soundEffects"]["options"]] == ["simple", "clas
 assert seen["soundEffects"]["set"] == [["audio", "style", "%s"]], seen["soundEffects"]
 assert seen["soundEffects"]["control"] == "cycle", seen["soundEffects"]
 assert seen["hold"]["display"] == "RightAlt", seen["hold"]
+# A daemon that reports no Omarchy keys leaves the rows as they were.
+assert not {"system", "systemTaken"} & (seen["hold"].keys() | seen["toggle"].keys()), seen["hold"]
+assert not any({"display", "chords"} & o.keys() for k in ("hold", "toggle") for o in seen[k]["options"]), seen["toggle"]
 
 # The recording indicator needs two commands, and every placeholder a command
 # carries has to be one the settings window knows how to expand: its encode()
 # in app/settings/src/contract.rs spells each one out, and passes %s and %n,
 # which stand for the value itself, through unchanged.
 assert len(seen["indicator"]["set"]) == 2, seen["indicator"]
-known = {"%s", "%n", "%j", "%onoff", "%notoff", "%stylejson", "%pct", "%unit",
+known = {"%s", "%n", "%j", "%onoff", "%notbool", "%notoff", "%stylejson", "%pct", "%unit",
          "%louder", "%chord"}
 window = (ROOT.parents[2] / "settings/src/contract.rs").read_text()
 for row in seen.values():
@@ -343,7 +658,7 @@ for row in seen.values():
 # Choosing a mode that lacks its models offers to download them, at their size.
 processing = next(r for g in screen for r in g["rows"] if r["key"] == "processing")
 lite = next(o for o in processing["options"] if o["value"] == "offline_lite")
-assert lite["download"] == [["models", "prepare"]], lite
+assert lite["download"] == [["models", "select", "offline_lite", "--prepare"]], lite
 assert lite["downloadLabel"] == "680 MB", lite
 cloud = next(o for o in processing["options"] if o["value"] == "cloud")
 assert cloud["download"] == [] and cloud["downloadLabel"] == "", cloud
@@ -393,7 +708,6 @@ assert page["historyMore"] is False, page
 older = snapshot("--older-dictations", "59", "--no-history-total")
 assert (len(older["history"]), older["historyTotal"]) == (50, 60), older["historyTotal"]
 assert older["historyMore"] is False, older
-sys.path.insert(0, str(ROOT))
 from status import history_total
 listed = {"items": [{}] * 50}
 # An empty history is counted as empty, not as the list's length.
@@ -436,6 +750,13 @@ assert kinds == ["Word", "Word", "Replacement"], s["vocabulary"]
 assert s["vocabulary"][0] == {"kind": "Word", "primary": "Omarchy",
                               "secondary": "Oh Machi, Omachi"}, s["vocabulary"]
 assert s["vocabulary"][1]["secondary"] == "", s["vocabulary"]
+assert s["vocabulary"][2] == {
+    "kind": "Replacement", "primary": "bobbers", "secondary": "Babur's", "noTrailingPeriod": True,
+}, s["vocabulary"]
+from status import vocabulary_rows
+assert vocabulary_rows({"config": {"replacements": [{"original": "legacy", "with": "Legacy"}]}}) == [
+    {"kind": "Replacement", "primary": "legacy", "secondary": "Legacy", "noTrailingPeriod": False},
+]
 
 account = s["account"]
 assert account["usedLabel"] == "66" and account["limitLabel"] == "10,000", account
@@ -514,6 +835,15 @@ stats = s["stats"]
 assert [f["unit"] for f in stats["figures"]][:3] == ["words", "dictations", "spoken"], stats["figures"]
 assert stats["figures"][0]["value"] == "12,035" and stats["figures"][2]["value"] == "1h 42m", stats["figures"]
 assert {"value": "15", "unit": "day streak", "note": ""} in stats["figures"], stats["figures"]
+assert len(stats["dayWords"]) == len(stats["grid"])
+assert isinstance(stats["start"], str) and len(stats["start"]) == 10
+assert all((level == -1 and words == -1) or (level == 0 and words == 0)
+           or (level > 0 and words > 0)
+           for level, words in zip(stats["grid"], stats["dayWords"]))
+# Each of the fixture's fifteen days carries its own word count, today last.
+today = max(i for i, words in enumerate(stats["dayWords"]) if words != -1)
+assert [stats["dayWords"][today - n] for n in range(15)] == \
+  [9, 27, 231, 1308, 3078, 836, 840, 265, 913, 1744, 999, 304, 21, 1299, 161], stats["dayWords"][today - 15:today + 1]
 assert len(stats["grid"]) == 52 * 7 and len(stats["months"]) == 52 and max(stats["grid"]) == 4, stats["grid"][-14:]
 assert stats["figures"][-1]["unit"].startswith("Since ") and stats["saved"] == "3 hours" and stats["typing"] == "5h 0m" and stats["busiest"] in ("21:00", "9 PM"), stats
 assert [m["name"] for m in stats["modes"]] == ["Cloud", "Offline", "Offline Lite"], stats["modes"]
@@ -524,8 +854,13 @@ alone = usage_stats({"enabled": True, "dictations": 3, "words": 30, "spokenMs": 
                      "days": [{"date": "2026-10-12", "words": 30}], "modes": [{"name": "Offline", "dictations": 3}]})
 assert alone["modes"] == [] and alone["modeSummary"] == "All on Offline", alone
 assert (alone["figures"][-1]["unit"], alone["saved"]) == ("Since Oct 12", "1 minute"), alone
+# When a new month begins mid-week before today, the final week names that month.
+midweek_month = usage_stats({"enabled": True, "dictations": 1, "words": 10, "spokenMs": 3000, "today": "2026-12-06",
+                             "days": [{"date": "2026-12-06", "words": 10}]})
+assert midweek_month["months"][-1] == "Dec", midweek_month["months"][-4:]
 # Hours as the clock reads them: the Omarchy bar's clock as set, else the locale.
-from status import hour_label, twelve_hour_clock
+from status import _account_stats, hour_label
+twelve_hour_clock = _account_stats().twelve_hour_clock
 import tempfile
 assert (hour_label(21, True), hour_label(0, True), hour_label(12, True), hour_label(9, False)) == ("9 PM", "12 AM", "12 PM", "09:00")
 assert usage_stats({"enabled": True, "dictations": 1, "words": 3, "today": "2026-10-12", "hours": [0] * 21 + [1, 0, 0]}, twelve=True)["busiest"] == "9 PM"
@@ -547,7 +882,7 @@ assert usage_stats({"enabled": False}) is None and usage_stats({"enabled": True,
 assert usage_stats({}) is None
 
 # A row the desktop did not register gives the daemon's reason, not a bare "not registered".
-from status import shortcut_display, with_double_tap
+from status import shortcut_display, shortcut_row, with_double_tap
 # Toggle can be a double tap of push to talk, named with its key, offered
 # before Disabled; set, the row says so rather than the stored word.
 row = with_double_tap({"value": "DoubleTap", "display": "Ctrl+Super+X · DoubleTap",
@@ -557,7 +892,374 @@ row = with_double_tap({"value": "DoubleTap", "display": "Ctrl+Super+X · DoubleT
 assert [o["label"] for o in row["options"]] == ["Alt+Space", "Double-tap RightAlt", "Disabled", "Record"], row
 assert row["display"] == "Double-tap RightAlt", row
 assert "DoubleTap" not in [o["value"] for o in with_double_tap(dict(row, value="Alt+Space"), {"hold": ""})["options"]]
-assert shortcut_display("Ctrl+Alt+H", {"toggle": "x"}, "hold", {"hold": "desktop_unavailable"}) == "Ctrl+Alt+H · desktop_unavailable"
-assert shortcut_display("F9", {"toggle": "x"}, "cancel") == "F9 · not registered"
+assert shortcut_display("Ctrl+Alt+H", {"toggle": "x"}, "hold", {"hold": "desktop_unavailable"}) == (
+    "Ctrl+Alt+H \u00b7 desktop_unavailable", False)
+assert shortcut_display("F9", {}, "cancel") == ("F9 \u00b7 not registered", False)
+assert shortcut_display("F9", None, "cancel") == ("F9", True)
+
+# Disabled and shared holds are distinct even though neither has its own desktop binding.
+for hold, display in (("", "Disabled"), ("F9", "F9 \u00b7 same as toggle")):
+    row = shortcut_row("hold", "Push to talk", {"hold": hold, "toggle": "F9"}, "", {"toggle": "F9"})
+    assert (row["display"], row["bound"]) == (display, True), row
+
+# Help lists every additional Omarchy binding.
+one = shortcut_row("toggle", "Toggle", {"toggle": "F9"}, "", None, {"toggle": ["Super+Ctrl+X"]})
+two = shortcut_row("toggle", "Toggle", {"toggle": "F9"}, "", None, {"toggle": ["Super+Ctrl+X", "XF86Launch5"]})
+assert "Omarchy also binds Super+Ctrl+X." in one["help"], one["help"]
+assert "Omarchy also binds Super+Ctrl+X and XF86Launch5." in two["help"], two["help"]
+
+# A daemon's device error closes as a sentence, once.
+from status import sentence
+assert sentence("pactl timed out") == "pactl timed out."
+assert sentence("No microphone!") == "No microphone!"
+assert sentence("Plug one in.") == "Plug one in."
+
+def assert_pseudo(text):
+  assert text.startswith("[!! ") and text.endswith(" !!]"), text
+
+
+def localize_contract(flags, desktop=HYPRLAND):
+  with fixture_runtime(*flags) as runtime:
+    english = read_snapshot(runtime, desktop)
+    pseudo = read_snapshot(runtime, desktop, env={"SW_LANG": "pseudo"})
+  assert pseudo["locale"] == {"code": "pseudo", "direction": "ltr"}, pseudo["locale"]
+  for field in ("processing", "language", "tone", "microphone", "historyCursor", "vocabulary"):
+    assert english[field] == pseudo[field], field
+  for field in ("processingOptions", "languages", "tones", "microphones"):
+    assert [o["value"] for o in english[field]] == [o["value"] for o in pseudo[field]], field
+  assert_pseudo(pseudo["languageLabel"])
+  for original, localized in zip(english["configuration"], pseudo["configuration"], strict=True):
+    assert original["id"] == localized["id"]
+    assert_pseudo(localized["group"])
+    for before, after in zip(original["rows"], localized["rows"], strict=True):
+      for field in ("key", "kind", "control", "value", "set", "requires", "also", "bound", "managed", "chords"):
+        assert before.get(field) == after.get(field), (field, before, after)
+      for field in ("label", "help", "info", "installedLabel", "rowHelp"):
+        if field in before:
+          assert_pseudo(after[field])
+      # Chords and device names come from the system; everything around them is localized.
+      if before["display"] != " · ".join(before.get("chords", [])) and not (
+              before["key"] == "microphone" and before["value"]):
+        assert_pseudo(after["display"])
+      for old, new in zip(before["options"], after["options"], strict=True):
+        assert old["value"] == new["value"], new
+        if old["label"] == old["value"] or (before["key"] == "microphone" and old["value"]):
+          assert old["label"] == new["label"], new
+        else:
+          assert_pseudo(new["label"])
+      if "optionHelp" in before:
+        assert before["optionHelp"].keys() == after["optionHelp"].keys()
+        for help_text in after["optionHelp"].values():
+          assert_pseudo(help_text)
+  for before, after in zip(english["history"], pseudo["history"], strict=True):
+    for field in ("text", "timestamp", "createdAt", "durationMs", "words", "model", "languageModel"):
+      assert before[field] == after[field], (field, before, after)
+    for field in ("duration", "processing", "speed"):
+      if before[field]:
+        assert_pseudo(after[field])
+  for field in ("plan", "usageLabel", "usageShortLabel"):
+    assert_pseudo(pseudo["account"][field])
+  for field in ("start", "grid", "dayWords", "hours"):
+    assert english["stats"][field] == pseudo["stats"][field], field
+  for before, after in zip(english["stats"]["modes"], pseudo["stats"]["modes"], strict=True):
+    assert before["dictations"] == after["dictations"], (before, after)
+    assert_pseudo(after["name"])
+  for month in filter(None, pseudo["stats"]["months"]):
+    assert_pseudo(month)
+
+
+localize_contract(("--pods", "disconnected", "--desktop-shortcuts", "refused"), KDE)
+localize_contract(("--omarchy-shortcuts", "empty", "--pods", "connected"))
+localize_contract(("--pods", "absent", "--airpods-noise", "anc"))
+localize_contract(("--processing", "cloud"))
+localize_contract(("--processing", "cloud", "--usage-exhausted"))
+
+language_catalog = ROOT.parent.parent / "languages.json"
+daemon_languages = json.loads(language_catalog.read_text(encoding="utf-8"))
+expected_languages = [
+    {"value": row["id"], "label": row["name"]} for row in daemon_languages
+]
+with fixture_runtime("--processing", "cloud", "--language-catalog", str(language_catalog)) as runtime:
+  for helper in ((), ("--panel",)):
+    english = read_snapshot(runtime, HYPRLAND, helper, env={"SW_LANG": "en"})
+    pseudo = read_snapshot(runtime, HYPRLAND, helper, env={"SW_LANG": "pseudo"})
+    assert english["languages"] == expected_languages
+    assert pseudo["languages"] == [
+        {"value": row["value"], "label": panel.i18n.pseudo(row["label"])} for row in expected_languages
+    ]
+    selected = next(row["label"] for row in expected_languages if row["value"] == english["language"])
+    assert english["languageLabel"] == selected
+    assert pseudo["language"] == english["language"]
+    assert pseudo["languageLabel"] == panel.i18n.pseudo(selected)
+
+with patch.dict(os.environ, SW_LANG="pseudo"):
+  assert_pseudo(panel.offline_notice("Switched to Offline Lite"))
+  assert panel.offline_notice(None) is None
+
+pseudo_bar = snapshot(helper=("--panel",), env={"SW_LANG": "pseudo"})
+assert list(pseudo_bar) == list(BAR)
+assert pseudo_bar["locale"] == {"code": "pseudo", "direction": "ltr"}
+assert pseudo_bar["processing"] == s["processing"]
+assert_pseudo(pseudo_bar["languageLabel"])
+i18n_probe = """\
+import sys
+path = sys.argv[1]
+namespace = {'__file__': path, '__name__': 'i18n_probe'}
+with open(path, 'rb') as source:
+    exec(compile(source.read(), path, 'exec'), namespace)
+assert namespace['translate'](namespace['language'](), 'common.notRunning') == 'Superwhisper is not running'
+assert not (loaded := {'dataclasses', 'logging', 'threading'} & set(sys.modules)), loaded
+"""
+subprocess.run([sys.executable, "-I", "-S", "-c", i18n_probe, str(ROOT / "i18n.py")], check=True)
+
+# Python 3.12's importlib.util already imports threading. Measure the modules the helper adds.
+bar_probe = """\
+import builtins, sys, importlib.util as u
+before = set(sys.modules)
+original_import = builtins.__import__
+def check_import(name, globals=None, *args, **kwargs):
+    # The stdlib JSON and socket modules have their own transitive dependencies.
+    if globals and globals.get('__name__') in ('helper', 'sw_status_i18n'):
+        assert name.split('.')[0] not in {'enum', 're', 'pathlib'}, name
+    return original_import(name, globals, *args, **kwargs)
+builtins.__import__ = check_import
+spec = u.spec_from_file_location('helper', sys.argv[1])
+helper = u.module_from_spec(spec)
+spec.loader.exec_module(helper)
+helper.run(['status.py', '--panel'])
+assert helper.i18n._LOCALES is None
+assert not (added := {'dataclasses', 'logging', 'threading'} & (set(sys.modules) - before)), added
+"""
+
+with tempfile.TemporaryDirectory() as absent:
+  for flags in ([], ["--panel"]):
+    idle = json.loads(subprocess.check_output(
+        [sys.executable, str(ROOT / "status.py"), *flags], text=True,
+        env=dict(os.environ, SW_LANG="pseudo", SUPERWHISPER_RUNTIME=absent)))
+    assert idle["locale"] == pseudo_bar["locale"] and idle["running"] is False
+    assert_pseudo(idle["error"])
+  # The bar's own command: a refresh, with or without the daemon, must not pay for modules it only needs to warn.
+  bar_command = [sys.executable, "-I", "-S", "-c", bar_probe, str(ROOT / "status.py")]
+  with fixture_runtime() as live:
+    for runtime, running in ((absent, False), (live, True)):
+      bar = subprocess.run(bar_command, capture_output=True, text=True,
+                           env=dict(os.environ, **HYPRLAND, SW_LANG="en", SUPERWHISPER_RUNTIME=runtime))
+      assert bar.returncode == 0 and not bar.stderr, (runtime, bar.stderr)
+      assert json.loads(bar.stdout)["running"] is running, (runtime, bar.stdout)
+
+# A serving helper keeps one catalog for each response and revalidates it on the next request.
+with tempfile.TemporaryDirectory() as temp:
+  # The app's layout: the snapshot contract is the application's, two levels above the plugin.
+  plugin = Path(temp) / "assets/omarchy-plugin/superwhisper-panel"
+  plugin.mkdir(parents=True)
+  for name in ("status.py", "status_serve.py", "i18n.py", "account_stats.py"):
+    (plugin / name).write_bytes((ROOT / name).read_bytes())
+  contract = ROOT.parent.parent / "snapshot-contract.json"
+  (plugin.parent.parent / contract.name).write_bytes(contract.read_bytes())
+  (plugin / "i18n").mkdir()
+  catalog = plugin / "i18n/en.json"
+  def write_catalog(label):
+    catalog.write_text(json.dumps({
+        "stats.typingNote": label, "lang.el": label,
+        "time.short.decimalSeconds": "{count} " + label,
+        "history.speed": "{factor} " + label,
+    }), encoding="utf-8")
+
+  write_catalog("first")
+  with fixture_runtime() as runtime, subprocess.Popen(
+      [sys.executable, "-I", str(plugin / "status.py"), "--serve"],
+      stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True,
+      env=dict(os.environ, SW_LANG="en", SUPERWHISPER_RUNTIME=runtime)) as helper:
+    def request(flags):
+      helper.stdin.write(json.dumps(flags) + "\n")
+      helper.stdin.flush()
+      return json.loads(helper.stdout.readline())
+
+    def check_labels(label):
+      answer = request([])
+      assert answer["stats"]["typingNote"] == label
+      assert answer["history"][0]["duration"] == f"4.1 {label}", answer["history"][0]
+      assert answer["history"][0]["speed"] == f"12 {label}", answer["history"][0]
+
+    check_labels("first")
+    check_labels("first")
+    stamp = catalog.stat()
+    write_catalog("newer")
+    assert catalog.stat().st_size == stamp.st_size
+    os.utime(catalog, ns=(stamp.st_atime_ns, stamp.st_mtime_ns + 1_000_000_000))
+    check_labels("newer")
+    assert request(["--panel"])["languageLabel"] == "newer"
+    helper.stdin.close()
+    assert helper.wait(timeout=5) == 0
+
+# Two polls through the persistent helper render the same History labels as a one-shot snapshot.
+with fixture_runtime() as runtime:
+  for code in ("en", "de", "th", "zh-CN", "pseudo"):
+    env = dict(os.environ, **HYPRLAND, SW_LANG=code, SUPERWHISPER_RUNTIME=runtime)
+    expected = read_snapshot(runtime, HYPRLAND, env={"SW_LANG": code})
+    with subprocess.Popen([sys.executable, "-I", str(ROOT / "status.py"), "--serve"],
+                          stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, env=env) as helper:
+      output, _ = helper.communicate("[]\n[]\n", timeout=10)
+      assert helper.returncode == 0, code
+    rows = [json.loads(line) for line in output.splitlines()]
+    assert [row["locale"]["code"] for row in rows] == [code, code]
+    assert [row["history"] for row in rows] == [expected["history"]] * 2, code
+
+# A warm label skips formatting, including when a poll binds a fresh session
+# around the same catalog. A different English fallback must reformat it.
+entries = {}
+english = {"time.short.decimalSeconds": "{count} rendered", "history.speed": "speed {factor}"}
+with patch.object(panel, "_session", panel.i18n._Session("de", entries, english)), \
+     patch.object(panel, "t", wraps=panel.t) as translate:
+  assert panel.duration_label(1500) == "1,5 rendered"
+  assert panel.speed_label(3000, 1000) == "speed 3,0"
+  panel._session = panel.i18n._Session("de", entries, english)
+  assert panel.duration_label(1500) == "1,5 rendered"
+  assert panel.speed_label(3000, 1000) == "speed 3,0"
+  assert translate.call_count == 2
+  changed = {"time.short.decimalSeconds": "{count} revised", "history.speed": "rebuilt {factor}"}
+  panel._session = panel.i18n._Session("de", entries, changed)
+  assert panel.duration_label(1500) == "1,5 revised"
+  assert panel.speed_label(3000, 1000) == "rebuilt 3,0"
+  assert translate.call_count == 4
+  assert panel.duration_label([]) == panel.speed_label(3000, {}) == ""
+
+  # A full cache still serves hits. The next distinct duration evicts old labels.
+  for duration in range(3001, 5048):
+    panel.duration_label(duration)
+  translate.reset_mock()
+  assert panel.duration_label(1500) == "1,5 revised"
+  assert translate.call_count == 0
+  panel.duration_label(5048)
+  assert panel.duration_label(1500) == "1,5 revised"
+  assert translate.call_count == 2
+
+# The serving helper reuses rendered stats only while every input of the render stays the same.
+account, renders = panel._account_stats(), []
+real_usage_stats, real_tz = account.usage_stats, os.environ.get("TZ")
+account.usage_stats = lambda stats, twelve, **_: renders.append(twelve) or len(renders)
+try:
+  os.environ["TZ"] = "Etc/GMT+12"  # `since` 0 falls on 1969-12-31 here and on 1970-01-01 at UTC+14.
+  time.tzset()
+  english = panel._session = panel.i18n.bind("en")
+  stats_cache, base = [], {"enabled": True, "dictations": 1, "since": 0, "today": "2026-12-07"}
+  def render(stats=base, twelve=False):
+    return panel.usage_stats(stats, twelve, cached=stats_cache)
+  assert [render(), render(dict(reversed(list(base.items()))))] == [1, 1], renders
+  assert render({**base, "dictations": 2}) == 2 and render({**base, "dictations": 2}, True) == 3
+  os.environ["TZ"] = "Etc/GMT-14"
+  time.tzset()
+  assert render({**base, "dictations": 2}, True) == 4
+  # A new code, catalog revision or English fallback catalog each renders again.
+  revised = dict(english.entries)
+  for answer, session in enumerate((panel.i18n._Session("de", english.entries, english.english),
+                                    panel.i18n._Session("de", revised, english.english),
+                                    panel.i18n._Session("de", revised, {})), start=5):
+    panel._session = session
+    assert render({**base, "dictations": 2}, True) == answer, (answer, renders)
+finally:
+  account.usage_stats, panel._session = real_usage_stats, None
+  if real_tz is None:
+    os.environ.pop("TZ", None)
+  else:
+    os.environ["TZ"] = real_tz
+  time.tzset()
+
+# Shipped LTR locales use their own duration templates and number formats; unshipped RTL (fa) keeps its number format with English fallback.
+for code, group, duration in (
+    ("de", "1.234", "1,5\xa0s"),
+    ("fr", "1\u202f234", "1,5\xa0s"),
+    ("es-MX", "1,234", "1.5 s"),
+    ("pl", "1234", "1,5 s"),
+    ("fa", "۱٬۲۳۴", "۱٫۵s"),
+    ("bn", "১,২৩৪", "১.৫ সে"),
+):
+  with patch.object(panel, "language", return_value=code):
+    assert panel.grouped(1234) == group
+    assert panel.duration_label(1500) == duration
+
+# A missing active translation uses the label supplied by the daemon.
+with patch.object(panel, "language", return_value="de"), tempfile.TemporaryDirectory() as temp:
+  catalogs = Path(temp)
+  (catalogs / "en.json").write_text('{"lang.en": "Catalog English", "lang.fr": "Catalog French"}')
+  (catalogs / "de.json").write_text('{"lang.fr": "Französisch"}', encoding="utf-8")
+  with patch.object(panel.i18n, "CATALOGS", catalogs):
+    assert panel.language_label("en", "Daemon English") == "Daemon English"
+    assert panel.language_label("fr", "Daemon French") == "Französisch"
+
+# A newer daemon can advertise ids this catalog has never seen.
+with patch.dict(os.environ, SW_LANG="pseudo"):
+  unknown = [{"value": "future", "label": "Future option"}]
+  assert panel.named(unknown, panel.language_label) == unknown
+  assert panel.named(unknown, panel.tone_label) == unknown
+  pods = {"pods": {"running": True, "connected": False},
+          "airpodsNoise": {"options": unknown, "help": "Future help"}}
+  future = panel.airpods_rows(pods, {panel.AIRPODS_NOISE: "future"})[0]
+  assert future["display"] == "Future option" and future["help"] == "Future help"
+
+# A --serve helper asked with --changed waits for the socket only while none
+# exists: a socket that is there but does not answer yet (a daemon between bind
+# and accept, or one waiting for a fixed preferences.json) creates no event, so
+# Settings is told to ask again on its timer.
+import socket, threading
+with tempfile.TemporaryDirectory() as temp:
+  runtime = Path(temp)
+  env = dict(os.environ, **HYPRLAND, SW_LANG="en", SUPERWHISPER_RUNTIME=str(runtime))
+  with subprocess.Popen([sys.executable, "-I", str(ROOT / "status.py"), "--serve"],
+                        stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, env=env) as helper:
+    def changed():
+      helper.stdin.write('["--changed"]\n')
+      helper.stdin.flush()
+      while "push" in (answer := json.loads(helper.stdout.readline())):
+        pass
+      return answer
+
+    absent = changed()
+    assert absent["running"] is False and absent["followed"] is True, absent
+    with socket.socket(socket.AF_UNIX) as listener:
+      listener.bind(str(runtime / "control.sock"))
+      listener.listen(4)
+
+      def hang_up():
+        # Each connection is closed unanswered, as a daemon not serving yet leaves it.
+        while True:
+          try:
+            client, _ = listener.accept()
+          except OSError:
+            return
+          client.close()
+
+      threading.Thread(target=hang_up, daemon=True).start()
+      silent = changed()
+      assert silent["running"] is False and silent["followed"] is False, silent
+      assert changed()["followed"] is False, "a socket that does not answer stopped the timer"
+      listener.shutdown(socket.SHUT_RDWR)
+    helper.stdin.close()
+    assert helper.wait(timeout=5) == 0
+
+# A path found without settings_snapshot is asked for it again once a new
+# subscription is made, unless this same request found it so.
+import importlib.util
+spec = importlib.util.spec_from_file_location("sw_status_serve_contract", ROOT / "status_serve.py")
+serve_module = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(serve_module)
+with tempfile.TemporaryDirectory() as temp:
+  path = str(Path(temp) / "control.sock")
+  with socket.socket(socket.AF_UNIX) as listener:
+    listener.bind(path)
+    listener.listen(4)
+    serving = serve_module.Serving(lambda: [(path, "superwhisper", "superwhisper.service")])
+    serving.path = path
+    serving.legacy.add(path)
+    serving.marked = path
+    serving.follow(path)
+    assert serving.pushes is not None and path in serving.legacy, "an older daemon was counted as pushing every change"
+    assert serving.followed(True) is False
+    serving.pushes.close()
+    serving.pushes, serving.marked = None, None
+    serving.follow(path)
+    assert serving.pushes is not None and path not in serving.legacy, "one error reply kept Settings polling"
+    assert serving.followed(True) is True
+    serving.pushes.close()
 
 print(json.dumps({"contract": True, "no_application_imports": True, "runs_without_install": True}))

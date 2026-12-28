@@ -46,7 +46,8 @@ Panel {
     return null
   }
   readonly property string frame: trayItem ? Model.frameName(trayItem.icon) : ""
-  readonly property string liveState: Model.stateLabel(frame)
+  readonly property string liveState: frame === "IconRecording" ? tr("panel.recording", "Recording")
+    : frame === "IconWorking" ? tr("panel.transcribing", "Processing") : ""
 
   // On is what the switch says while it waits for the service, and otherwise
   // the daemon answering — its snapshot, or its status item, which appears
@@ -55,14 +56,21 @@ Panel {
   // Off reads at a glance in the bar the way Omarchy's Tailscale icon does:
   // the same glyph, in a dimmed foreground.
   readonly property color barIconColor: serviceOn ? barForeground : Qt.darker(barForeground, 1.55)
-  readonly property string powerHint: sw.powerOn ? "Turn Superwhisper off" : "Turn Superwhisper on"
+  readonly property string powerHint: sw.powerOn ? tr("panel.turnOff", "Turn Superwhisper off") : tr("panel.turnOn", "Turn Superwhisper on")
 
   // Processing only appears once an offline mode's models are downloaded.
   readonly property bool canChooseProcessing: sw.processingOptions.length > 1
-  readonly property var settingRows: (canChooseProcessing ? [{ id: "processing", label: "Processing" }] : []).concat([
-    { id: "language", label: "Language" },
-    { id: "tone", label: "Tone" },
-    { id: "microphone", label: "Microphone" }
+  // As spoken uses no tone, and neither does Custom in Cloud.
+  readonly property bool canChooseTone: sw.toneApplies
+  onCanChooseToneChanged: if (!canChooseTone && page === "tone") {
+    leavePage()
+    // The Tone row is gone too; the cursor goes to the one above it.
+    rowIndex = Math.max(0, rows.indexOf("language"))
+  }
+  readonly property var settingRows: (canChooseProcessing ? [{ id: "processing", label: tr("panel.processing", "Processing") }] : []).concat([
+    { id: "language", label: tr("panel.language", "Language") }
+  ], canChooseTone ? [{ id: "tone", label: tr("panel.tone", "Tone") }] : [], [
+    { id: "microphone", label: tr("panel.microphone", "Microphone") }
   ])
   // The hero's on/off switch is the first cursor stop, as in Omarchy's own
   // Bluetooth and Tailscale panels; with the service off it and Settings are
@@ -74,10 +82,81 @@ Panel {
   // On a choice page the cursor walks the back row (-1) and then the options.
   readonly property string currentRow: cursorActive && page === "" ? rows[Math.min(rowIndex, rows.length - 1)] : ""
 
+  Loader {
+    id: stringsLoader
+    active: typeof Commons.Translations !== "undefined" && typeof Commons.I18n !== "undefined"
+    source: "Strings.qml"
+  }
+
+  readonly property var strings: stringsLoader.status === Loader.Ready ? stringsLoader.item : null
+
+  function tr(key, fallback, args) {
+    return Model.substitute(strings ? strings.t(key, fallback) : fallback, args)
+  }
+
+  function tn(key, count, fallback, args) {
+    const english = count === 1 ? fallback.one : fallback.other
+    const values = Object.assign({}, args, { count: formatNumber(count) })
+    return Model.substitute(strings ? strings.tn(key, count, english) : english, values)
+  }
+
+  function formatNumber(value, decimals) {
+    if (strings) return strings.formatNumber(value, decimals)
+    return decimals === undefined ? String(value) : Number(value).toFixed(decimals)
+  }
+
+  function modeHeading(text) {
+    return Model.modeHeading(text, strings ? strings.formatLocale : "en-US")
+  }
+
+  function chevron(forward) {
+    return forward !== Boolean(strings && strings.rightToLeft) ? "›" : "‹"
+  }
+
+  function processingLabel(id) {
+    switch (id) {
+    case "cloud": return tr("schema.processing.cloud", "Cloud")
+    case "offline": return tr("schema.processing.offline", "Offline")
+    case "offline_lite": return tr("schema.processing.offlineLite", "Offline Lite")
+    default: return ""
+    }
+  }
+
+  function dictationMeta(last, now) {
+    if (!last) return ""
+    const parts = []
+    const words = Number(last.words)
+    if (words > 0) parts.push(tn("panel.words", words, { one: "{count} word", other: "{count} words" }))
+    const duration = Model.duration(last.audioSeconds)
+    if (duration) parts.push(tr("panel.seconds", "{number}s",
+      { number: formatNumber(duration.value, duration.decimals) }))
+    const age = Model.age(last.createdAt, now)
+    if (age) {
+      switch (age.unit) {
+      case Model.AgeUnit.NOW:
+        parts.push(tr("panel.justNow", "just now"))
+        break
+      case Model.AgeUnit.MINUTES:
+        parts.push(tn("panel.minutesAgo", age.value, { one: "{count}m ago", other: "{count}m ago" }))
+        break
+      case Model.AgeUnit.HOURS:
+        parts.push(tn("panel.hoursAgo", age.value, { one: "{count}h ago", other: "{count}h ago" }))
+        break
+      case Model.AgeUnit.DAYS:
+        parts.push(tn("panel.daysAgo", age.value, { one: "{count}d ago", other: "{count}d ago" }))
+        break
+      default:
+        console.warn("superwhisper.panel.invalidAgeUnit", age.unit)
+        break
+      }
+    }
+    return parts.join(" · ")
+  }
+
   function optionsFor(id) {
     if (id === "processing") return canChooseProcessing ? sw.processingOptions : []
     if (id === "language") return sw.languages
-    if (id === "tone") return sw.tones
+    if (id === "tone") return canChooseTone ? sw.tones : []
     if (id === "microphone") return sw.microphones
     return []
   }
@@ -99,7 +178,7 @@ Panel {
     var options = optionsFor(id)
     var index = Model.optionIndex(options, valueOf(id))
     if (index >= 0) return String(options[index].label)
-    return id === "language" && sw.languageLabel !== "" ? sw.languageLabel + ", unsupported" : ""
+    return id === "language" && sw.languageLabel !== "" ? tr("panel.unsupported", "{language}, unsupported", { language: sw.languageLabel }) : ""
   }
 
   // The saved language is not one this processing mode can use.
@@ -210,13 +289,19 @@ Panel {
     return span > 0 && middle > span / 3 && middle < span * 2 / 3
   }
 
+  // Omarchy 4.0 to 4.5 reveal the bar centre on hover; 4.6.0 dropped the reveal and this setter.
+  function holdBarCentre(held) {
+    if (root.bar && typeof root.bar.setCenterHoverRevealSuppressed === "function")
+      root.bar.setCenterHoverRevealSuppressed(held)
+  }
+
   function openPanel() {
     root.centredOnBar = root.inMiddleOfBar()
     root.open()
     // After showing: showing hands the popout over, and the panel it closes
     // clears the shared flag on its way out.
     if (root.centredOnBar) Qt.callLater(function() {
-      if (root.opened && root.bar) root.bar.setCenterHoverRevealSuppressed(true)
+      if (root.opened) root.holdBarCentre(true)
     })
   }
 
@@ -225,8 +310,8 @@ Panel {
     else root.openPanel()
   }
 
-  onOpenedChanged: if (!opened && centredOnBar && bar) {
-    bar.setCenterHoverRevealSuppressed(false)
+  onOpenedChanged: if (!opened && centredOnBar) {
+    holdBarCentre(false)
   } else if (opened) {
     page = ""
     cursorActive = false
@@ -244,6 +329,7 @@ Panel {
 
   Service {
     id: sw
+    tr: root.tr
   }
   // For the QML harness, which drives the switch against a stand-in systemctl.
   property alias service: sw
@@ -384,7 +470,7 @@ Panel {
             ActionRow {
               rowId: "history"
               glyph: "󰋚"
-              label: "View history"
+              label: tr("panel.history", "View history")
               chevron: true
             }
           }
@@ -402,7 +488,7 @@ Panel {
             ActionRow {
               rowId: "settings"
               glyph: "󰒓"
-              label: "Settings"
+              label: tr("panel.settings", "Settings")
             }
           }
 
@@ -579,8 +665,8 @@ Panel {
         text: message !== "" ? message
             // Starting up from the moment the switch goes on until the models
             // are in memory; off the moment it goes off, as stopping is quick.
-            : (((sw.powerBusy && sw.powerOn) || sw.warming || root.frame === "IconLoading") ? "Starting up"
-              : sw.powerOn ? Model.processingLine(sw.processing) : "Off").toUpperCase()
+            : root.modeHeading(((sw.powerBusy && sw.powerOn) || sw.warming || root.frame === "IconLoading") ? tr("panel.starting", "Starting up")
+              : sw.powerOn ? root.processingLabel(sw.processing) : tr("panel.off", "Off"))
         color: heroRoot.heroDim
         font.family: root.fontFamily
         font.pixelSize: Style.font.caption
@@ -668,7 +754,7 @@ Panel {
 
       Text {
         textFormat: Text.PlainText
-        text: "›"
+        text: root.chevron(true)
         color: root.foreground
         font.family: root.fontFamily
         font.pixelSize: Style.font.body
@@ -701,7 +787,7 @@ Panel {
 
       Text {
         textFormat: Text.PlainText
-        text: "‹"
+        text: root.chevron(false)
         color: root.foreground
         font.family: root.fontFamily
         font.pixelSize: Style.font.body
@@ -829,8 +915,7 @@ Panel {
         Text {
           textFormat: Text.PlainText
           Layout.fillWidth: true
-          text: [Model.statsLine(sw.last), sw.last ? Model.ago(sw.last.createdAt, root.nowSec) : ""]
-                  .filter(function (part) { return part !== "" }).join(" · ")
+          text: root.dictationMeta(sw.last, root.nowSec)
           color: root.dim
           font.family: root.fontFamily
           font.pixelSize: Style.font.caption
@@ -839,7 +924,7 @@ Panel {
 
         Text {
           textFormat: Text.PlainText
-          text: sw.copied ? "Copied" : "C copy"
+          text: sw.copied ? tr("panel.copied", "Copied") : tr("panel.copyHint", "C copy")
           // Faded rather than hidden, so its room is always kept.
           opacity: lastRow.hasCursor || sw.copied ? 1 : 0
           color: sw.copied ? root.foreground : root.dim
@@ -931,7 +1016,7 @@ Panel {
       Text {
         textFormat: Text.PlainText
         visible: actionRow.chevron
-        text: "\u203a"
+        text: root.chevron(true)
         color: root.foreground
         font.family: root.fontFamily
         font.pixelSize: Style.font.body

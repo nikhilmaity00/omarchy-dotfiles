@@ -1,0 +1,578 @@
+{
+  "ar": {
+    "name": "العربية",
+    "englishName": "Arabic",
+    "locale": "ar_AE.UTF-8",
+    "direction": "rtl",
+    "decimal": ".",
+    "zeroDigit": "0",
+    "group": ",",
+    "minGroup": 1,
+    "ship": false
+  },
+  "bg": {
+    "name": "Български",
+    "englishName": "Bulgarian",
+    "locale": "bg_BG.UTF-8",
+    "direction": "ltr",
+    "decimal": ",",
+    "zeroDigit": "0",
+    "group": " ",
+    "minGroup": 2,
+    "ship": true
+  },
+  "bn": {
+    "name": "বাংলা",
+    "englishName": "Bengali",
+    "locale": "bn_BD.UTF-8",
+    "direction": "ltr",
+    "decimal": ".",
+    "zeroDigit": "০",
+    "group": ",",
+    "minGroup": 1,
+    "ship": true
+  },
+  "ca": {
+    "name": "Català",
+    "englishName": "Catalan",
+    "locale": "ca_AD.UTF-8",
+    "direction": "ltr",
+    "decimal": ",",
+    "zeroDigit": "0",
+    "group": ".",
+    "minGroup": 1,
+    "ship": true
+  },
+  "cs": {
+    "name": "Čeština",
+    "englishName": "Czech",
+    "locale": "cs_CZ.UTF-8",
+    "direction": "ltr",
+    "decimal": ",",
+    "zeroDigit": "0",
+    "group": " ",
+    "minGroup": 1,
+    "ship": true
+  },
+  "da": {
+    "name": "Dansk",
+    "englishName": "Danish",
+    "locale": "da_DK.UTF-8",
+    "direction": "ltr",
+    "decimal": ",",
+    "zeroDigit": "0",
+    "group": ".",
+    "minGroup": 1,
+    "ship": true
+  },
+  "de": {
+    "name": "Deutsch",
+    "englishName": "German",
+    "locale": "de_DE.UTF-8",
+    "direction": "ltr",
+    "decimal": ",",
+    "zeroDigit": "0",
+    "group": ".",
+    "minGroup": 1,
+    "ship": true
+  },
+  "el": {
+    "name": "Ελληνικά",
+    "englishName": "Greek",
+    "locale": "el_GR.UTF-8",
+    "direction": "ltr",
+    "decimal": ",",
+    "zeroDigit": "0",
+    "group": ".",
+    "minGroup": 1,
+    "ship": true
+  },
+  "en": {
+    "name": "English",
+    "englishName": "English",
+    "locale": "en_US.UTF-8",
+    "direction": "ltr",
+    "decimal": ".",
+    "zeroDigit": "0",
+    "group": ",",
+    "minGroup": 1,
+    "ship": true
+  },
+  "es-MX": {
+    "name": "Español (México)",
+    "englishName": "Spanish (Mexico)",
+    "locale": "es_MX.UTF-8",
+    "direction": "ltr",
+    "decimal": ".",
+    "zeroDigit": "0",
+    "group": ",",
+    "minGroup": 1,
+    "ship": true,
+    "aliases": [
+      "es"
+    ]
+  },
+  "et": {
+    "name": "Eesti",
+    "englishName": "Estonian",
+    "locale": "et_EE.UTF-8",
+    "direction": "ltr",
+    "decimal": ",",
+    "zeroDigit": "0",
+    "group": " ",
+    "minGroup": 2,
+    "ship": true
+  },
+  "fa": {
+    "name": "فارسی",
+    "englishName": "Persian",
+    "locale": "fa_IR.UTF-8",
+    "direction": "rtl",
+    "decimal": "٫",
+    "zeroDigit": "۰",
+    "group": "٬",
+    "minGroup": 1,
+    "ship": false
+  },
+  "fi": {
+    "name": "Suomi",
+    "englishName": "Finnish",
+    "locale": "fi_FI.UTF-8",
+    "direction": "ltr",
+    "decimal": ",",
+    "zeroDigit": "0",
+    "group": " ",
+    "minGroup": 1,
+    "ship": true
+  },
+  "fil": {
+    "name": "Filipino",
+    "englishName": "Filipino",
+    "locale": "fil_PH.UTF-8",
+    "direction": "ltr",
+    "decimal": ".",
+    "zeroDigit": "0",
+    "group": ",",
+    "minGroup": 1,
+    "ship": true,
+    "aliases": [
+      "tl"
+    ]
+  },
+  "fr": {
+    "name": "Français",
+    "englishName": "French",
+    "locale": "fr_FR.UTF-8",
+    "direction": "ltr",
+    "decimal": ",",
+    "zeroDigit": "0",
+    "group": " ",
+    "minGroup": 1,
+    "ship": true
+  },
+  "ga": {
+    "name": "Gaeilge",
+    "englishName": "Irish",
+    "locale": "ga_IE.UTF-8",
+    "direction": "ltr",
+    "decimal": ".",
+    "zeroDigit": "0",
+    "group": ",",
+    "minGroup": 1,
+    "ship": true
+  },
+  "he": {
+    "name": "עברית",
+    "englishName": "Hebrew",
+    "locale": "he_IL.UTF-8",
+    "direction": "rtl",
+    "decimal": ".",
+    "zeroDigit": "0",
+    "group": ",",
+    "minGroup": 1,
+    "ship": false,
+    "aliases": [
+      "iw"
+    ]
+  },
+  "hi": {
+    "name": "हिन्दी",
+    "englishName": "Hindi",
+    "locale": "hi_IN.UTF-8",
+    "direction": "ltr",
+    "decimal": ".",
+    "zeroDigit": "0",
+    "group": ",",
+    "minGroup": 1,
+    "ship": true
+  },
+  "hr": {
+    "name": "Hrvatski",
+    "englishName": "Croatian",
+    "locale": "hr_HR.UTF-8",
+    "direction": "ltr",
+    "decimal": ",",
+    "zeroDigit": "0",
+    "group": ".",
+    "minGroup": 1,
+    "ship": true
+  },
+  "hu": {
+    "name": "Magyar",
+    "englishName": "Hungarian",
+    "locale": "hu_HU.UTF-8",
+    "direction": "ltr",
+    "decimal": ",",
+    "zeroDigit": "0",
+    "group": " ",
+    "minGroup": 2,
+    "ship": true
+  },
+  "id": {
+    "name": "Bahasa Indonesia",
+    "englishName": "Indonesian",
+    "locale": "id_ID.UTF-8",
+    "direction": "ltr",
+    "decimal": ",",
+    "zeroDigit": "0",
+    "group": ".",
+    "minGroup": 1,
+    "ship": true,
+    "aliases": [
+      "in"
+    ]
+  },
+  "is": {
+    "name": "Íslenska",
+    "englishName": "Icelandic",
+    "locale": "is_IS.UTF-8",
+    "direction": "ltr",
+    "decimal": ",",
+    "zeroDigit": "0",
+    "group": ".",
+    "minGroup": 1,
+    "ship": true
+  },
+  "it": {
+    "name": "Italiano",
+    "englishName": "Italian",
+    "locale": "it_IT.UTF-8",
+    "direction": "ltr",
+    "decimal": ",",
+    "zeroDigit": "0",
+    "group": ".",
+    "minGroup": 2,
+    "ship": true
+  },
+  "ja": {
+    "name": "日本語",
+    "englishName": "Japanese",
+    "locale": "ja_JP.UTF-8",
+    "direction": "ltr",
+    "decimal": ".",
+    "zeroDigit": "0",
+    "group": ",",
+    "minGroup": 1,
+    "ship": true
+  },
+  "ko": {
+    "name": "한국어",
+    "englishName": "Korean",
+    "locale": "ko_KR.UTF-8",
+    "direction": "ltr",
+    "decimal": ".",
+    "zeroDigit": "0",
+    "group": ",",
+    "minGroup": 1,
+    "ship": true
+  },
+  "lt": {
+    "name": "Lietuvių",
+    "englishName": "Lithuanian",
+    "locale": "lt_LT.UTF-8",
+    "direction": "ltr",
+    "decimal": ",",
+    "zeroDigit": "0",
+    "group": " ",
+    "minGroup": 1,
+    "ship": true
+  },
+  "lv": {
+    "name": "Latviešu",
+    "englishName": "Latvian",
+    "locale": "lv_LV.UTF-8",
+    "direction": "ltr",
+    "decimal": ",",
+    "zeroDigit": "0",
+    "group": " ",
+    "minGroup": 2,
+    "ship": true
+  },
+  "ms": {
+    "name": "Bahasa Melayu",
+    "englishName": "Malay",
+    "locale": "ms_MY.UTF-8",
+    "direction": "ltr",
+    "decimal": ".",
+    "zeroDigit": "0",
+    "group": ",",
+    "minGroup": 1,
+    "ship": true
+  },
+  "nl": {
+    "name": "Nederlands",
+    "englishName": "Dutch",
+    "locale": "nl_NL.UTF-8",
+    "direction": "ltr",
+    "decimal": ",",
+    "zeroDigit": "0",
+    "group": ".",
+    "minGroup": 1,
+    "ship": true
+  },
+  "no": {
+    "name": "Norsk",
+    "englishName": "Norwegian",
+    "locale": "nb_NO.UTF-8",
+    "direction": "ltr",
+    "decimal": ",",
+    "zeroDigit": "0",
+    "group": " ",
+    "minGroup": 1,
+    "ship": true,
+    "aliases": [
+      "nb",
+      "nn"
+    ]
+  },
+  "pl": {
+    "name": "Polski",
+    "englishName": "Polish",
+    "locale": "pl_PL.UTF-8",
+    "direction": "ltr",
+    "decimal": ",",
+    "zeroDigit": "0",
+    "group": " ",
+    "minGroup": 2,
+    "ship": true
+  },
+  "pt": {
+    "name": "Português (Portugal)",
+    "englishName": "Portuguese (Portugal)",
+    "locale": "pt_PT.UTF-8",
+    "direction": "ltr",
+    "decimal": ",",
+    "zeroDigit": "0",
+    "group": " ",
+    "minGroup": 2,
+    "ship": true
+  },
+  "pt-BR": {
+    "name": "Português (Brasil)",
+    "englishName": "Portuguese (Brazil)",
+    "locale": "pt_BR.UTF-8",
+    "direction": "ltr",
+    "decimal": ",",
+    "zeroDigit": "0",
+    "group": ".",
+    "minGroup": 1,
+    "ship": true
+  },
+  "ro": {
+    "name": "Română",
+    "englishName": "Romanian",
+    "locale": "ro_RO.UTF-8",
+    "direction": "ltr",
+    "decimal": ",",
+    "zeroDigit": "0",
+    "group": ".",
+    "minGroup": 1,
+    "ship": true
+  },
+  "ru": {
+    "name": "Русский",
+    "englishName": "Russian",
+    "locale": "ru_RU.UTF-8",
+    "direction": "ltr",
+    "decimal": ",",
+    "zeroDigit": "0",
+    "group": " ",
+    "minGroup": 1,
+    "ship": true
+  },
+  "si": {
+    "name": "සිංහල",
+    "englishName": "Sinhala",
+    "locale": "si_LK.UTF-8",
+    "direction": "ltr",
+    "decimal": ".",
+    "zeroDigit": "0",
+    "group": ",",
+    "minGroup": 1,
+    "ship": true
+  },
+  "sk": {
+    "name": "Slovenčina",
+    "englishName": "Slovak",
+    "locale": "sk_SK.UTF-8",
+    "direction": "ltr",
+    "decimal": ",",
+    "zeroDigit": "0",
+    "group": " ",
+    "minGroup": 1,
+    "ship": true
+  },
+  "sl": {
+    "name": "Slovenščina",
+    "englishName": "Slovenian",
+    "locale": "sl_SI.UTF-8",
+    "direction": "ltr",
+    "decimal": ",",
+    "zeroDigit": "0",
+    "group": ".",
+    "minGroup": 2,
+    "ship": true
+  },
+  "sr": {
+    "name": "Српски",
+    "englishName": "Serbian",
+    "locale": "sr_RS.UTF-8",
+    "direction": "ltr",
+    "decimal": ",",
+    "zeroDigit": "0",
+    "group": ".",
+    "minGroup": 1,
+    "ship": true
+  },
+  "sv": {
+    "name": "Svenska",
+    "englishName": "Swedish",
+    "locale": "sv_SE.UTF-8",
+    "direction": "ltr",
+    "decimal": ",",
+    "zeroDigit": "0",
+    "group": " ",
+    "minGroup": 1,
+    "ship": true
+  },
+  "sw": {
+    "name": "Kiswahili",
+    "englishName": "Swahili",
+    "locale": "sw_TZ.UTF-8",
+    "direction": "ltr",
+    "decimal": ".",
+    "zeroDigit": "0",
+    "group": ",",
+    "minGroup": 1,
+    "ship": true
+  },
+  "ta": {
+    "name": "தமிழ்",
+    "englishName": "Tamil",
+    "locale": "ta_LK.UTF-8",
+    "direction": "ltr",
+    "decimal": ".",
+    "zeroDigit": "0",
+    "group": ",",
+    "minGroup": 1,
+    "ship": true
+  },
+  "th": {
+    "name": "ไทย",
+    "englishName": "Thai",
+    "locale": "th_TH.UTF-8",
+    "direction": "ltr",
+    "decimal": ".",
+    "zeroDigit": "0",
+    "group": ",",
+    "minGroup": 1,
+    "ship": true
+  },
+  "tr": {
+    "name": "Türkçe",
+    "englishName": "Turkish",
+    "locale": "tr_TR.UTF-8",
+    "direction": "ltr",
+    "decimal": ",",
+    "zeroDigit": "0",
+    "group": ".",
+    "minGroup": 1,
+    "ship": true
+  },
+  "uk": {
+    "name": "Українська",
+    "englishName": "Ukrainian",
+    "locale": "uk_UA.UTF-8",
+    "direction": "ltr",
+    "decimal": ",",
+    "zeroDigit": "0",
+    "group": " ",
+    "minGroup": 1,
+    "ship": true
+  },
+  "ur": {
+    "name": "اردو",
+    "englishName": "Urdu",
+    "locale": "ur_PK.UTF-8",
+    "direction": "rtl",
+    "decimal": ".",
+    "zeroDigit": "0",
+    "group": ",",
+    "minGroup": 1,
+    "ship": false
+  },
+  "uz": {
+    "name": "Oʻzbekcha",
+    "englishName": "Uzbek",
+    "locale": "uz_UZ.UTF-8",
+    "direction": "ltr",
+    "decimal": ",",
+    "zeroDigit": "0",
+    "group": " ",
+    "minGroup": 1,
+    "ship": true
+  },
+  "vi": {
+    "name": "Tiếng Việt",
+    "englishName": "Vietnamese",
+    "locale": "vi_VN.UTF-8",
+    "direction": "ltr",
+    "decimal": ",",
+    "zeroDigit": "0",
+    "group": ".",
+    "minGroup": 1,
+    "ship": true
+  },
+  "zh-CN": {
+    "name": "简体中文",
+    "englishName": "Chinese (Simplified)",
+    "locale": "zh_CN.UTF-8",
+    "direction": "ltr",
+    "decimal": ".",
+    "zeroDigit": "0",
+    "group": ",",
+    "minGroup": 1,
+    "ship": true,
+    "aliases": [
+      "zh",
+      "zh-SG",
+      "zh-Hans"
+    ]
+  },
+  "zh-TW": {
+    "name": "繁體中文",
+    "englishName": "Chinese (Traditional)",
+    "locale": "zh_TW.UTF-8",
+    "direction": "ltr",
+    "decimal": ".",
+    "zeroDigit": "0",
+    "group": ",",
+    "minGroup": 1,
+    "ship": true,
+    "aliases": [
+      "zh-HK",
+      "zh-MO",
+      "zh-Hant"
+    ]
+  }
+}

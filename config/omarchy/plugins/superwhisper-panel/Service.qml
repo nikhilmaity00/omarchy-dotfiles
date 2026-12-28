@@ -8,6 +8,7 @@ Item {
 
   // Third-party plugins have no OMARCHY_PATH-style root; resolve our own directory.
   readonly property string pluginDir: decodeURIComponent(String(Qt.resolvedUrl(".")).replace(/^file:\/\//, "")).replace(/\/$/, "")
+  required property var tr
   property bool running: false
   property string phase: ""
   property string processing: ""
@@ -17,6 +18,8 @@ Item {
   property var languages: []
   property string tone: ""
   property var tones: []
+  // Whether the saved writing style uses the tone in this mode.
+  property bool toneApplies: true
   property string microphone: ""
   property var microphones: []
   property var last: null
@@ -82,6 +85,7 @@ Item {
     if (!_same(languages, parsed.languages || [])) languages = parsed.languages || []
     tone = String(parsed.tone || "")
     if (!_same(tones, parsed.tones || [])) tones = parsed.tones || []
+    toneApplies = parsed.toneApplies !== false
     microphone = String(parsed.microphone || "")
     if (!_same(microphones, parsed.microphones || [])) microphones = parsed.microphones || []
     if (_languageBeforeSwitch && running && processing === _languageBeforeSwitch.mode) keepLanguageSupported()
@@ -95,7 +99,7 @@ Item {
     _languageBeforeSwitch = null
     if (Model.optionIndex(languages, language) >= 0) return
     setLanguage("auto")
-    flash(before.modeLabel + " doesn't support " + before.label + ", so Language is now Automatic")
+    flash(tr("panel.languageReset", "{mode} doesn't support {language}, so Language is now Automatic", { mode: before.modeLabel, language: before.label }))
   }
 
   function setProcessing(value) {
@@ -104,7 +108,7 @@ Item {
     var index = Model.optionIndex(languages, language)
     _languageBeforeSwitch = {
       mode: value,
-      modeLabel: mode ? String(mode.label) : "This mode",
+      modeLabel: mode ? String(mode.label) : tr("panel.thisMode", "This mode"),
       label: index >= 0 ? String(languages[index].label) : languageLabel
     }
     processing = value
@@ -279,7 +283,7 @@ Item {
         root._languageBeforeSwitch = null
         var message = String(changeStderr.text || "").trim().split("\n").pop()
           .replace(/^Error: "?|"$/g, "")
-        root.flash(message || "Could not change the setting", true)
+        root.flash(message || tr("panel.settingFailed", "Could not change the setting"), true)
       } else {
         // Saved, with something to know.
         var warning = String(changeStderr.text || "").split("\n")
