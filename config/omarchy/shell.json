@@ -61,7 +61,10 @@
           "id": "omarchy.tray"
         },
         {
-          "id": "io.github.x3me.nexthop"
+          "id": "io.github.x3me.nexthop",
+          "settingsCarried": true,
+          "defaultsFor": "0.1.98",
+          "switchTold": true
         },
         {
           "id": "njpatel.omapager"
